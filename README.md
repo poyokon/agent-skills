@@ -12,7 +12,7 @@ Four Agent Skills for workspace organization and Gitea workflows. The three Gite
 | Skill | Purpose | Script in the skill | Python CLI source |
 | --- | --- | --- | --- |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | Organize development and operations projects, place task records and guides, and verify moves | Instructions only | — |
-| [gitea-review](skills/gitea-review/SKILL.md) | Review a PR and verify the submitted review | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
+| [gitea-review](skills/gitea-review/SKILL.md) | Review or re-review a PR. Submit and verify by default unless the user requests a read-only or internal review. | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | Check gates and merge an ordinary PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
 

@@ -1,6 +1,6 @@
 ---
 name: gitea-review
-description: Review or re-review Gitea pull requests from `/review` commands or Gitea `/pulls/NUMBER` URLs, using Gitea CLI (`gt` preferred, `tea` fallback) / Gitea API only, then submit and verify a formal review. Isolate each PR in one reusable sub-agent and select an available model by capability tier.
+description: Review or re-review a Gitea PR via the CLI or API, including `/review` and Gitea `/pulls/NUMBER` URLs. Submit and verify a formal review by default. Keep explicitly read-only or internal reviews private.
 ---
 
 # Review Gitea PR
@@ -9,6 +9,16 @@ Use [scripts/review.py](scripts/review.py) for routing, cached snapshots, bounde
 head guarding, submission, and read-back. The parent only routes; the dedicated
 PR worker makes every code judgement. Never clone the repository or create a
 worktree.
+
+## Review mode
+
+A user's request to review or re-review a specific PR (including `评审 PR`,
+`复审 PR` and `/review`) authorizes one formal review with a written conclusion.
+Submit it without a second confirmation. If the user specifies read-only,
+internal, draft-only or no posting, return findings privately and skip
+`submit`, comments and approvals. Preserve this choice in the worker handoff,
+including on reuse. Checking status or discussing a PR alone authorizes no
+review. A review request does not authorize merging or releasing.
 
 ## Route once at the parent
 
@@ -32,7 +42,8 @@ result. Do not inspect the PR, diff, CI, Issues, or repeat worker progress.
 4. For a new PR, spawn exactly one worker with no inherited conversation and
    the marker `PR_REVIEW_WORKER`. Pass only the PR URL, selected Gitea login
    (`gt` user or `tea` profile) when applicable, classified head/lane/tier,
-   runtime model selection, and the user's review requirement.
+   runtime model selection, and the user's review requirement including the
+   review mode.
 5. Wait once and return the worker result without duplicating its analysis.
    Reuse the same worker for later reviews of this PR. If it is unavailable,
    create one replacement and reconstruct only this PR from Gitea.
@@ -103,7 +114,9 @@ one batched `gt api` (or `tea api`) request. Stop when each candidate blocker is
 reproduced or disproved. Ignore CI unless explicitly requested; do not expand
 into unrelated code merely to find an issue.
 
-## Submit once
+## Submit a formal review once
+
+For a private review, stop here and return the findings and reviewed head.
 
 Use `request-changes` for a reproducible P0/P1 blocker, `approve` when none
 remains, and `comment` only when requested. Do not block on style, optional
@@ -117,7 +130,8 @@ command checks the body before authentication, including for dry runs. Rewrite
 flagged text. The `--allow-flagged-text` option is reserved for manual use by
 a human who has verified a false positive. Agents must never use it.
 
-Submit concise multiline Markdown exactly once when publication is authorized:
+Include concise multiline Markdown even for approval. If the head changes
+before submission, review the new head first. Submit once:
 
 ```bash
 <skill-dir>/scripts/review.py submit <PR_URL> \
