@@ -1,0 +1,63 @@
+name: Bug report
+description: Report reproducible incorrect behavior in a skill or CLI tool.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Remove credentials, private repository data, internal domains, and
+        personal information before submitting.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected skill or tool
+      options:
+        - gitea-review
+        - gitea-merge
+        - gitea-release
+        - organize-workspace
+        - Packaging, CI, or documentation
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Describe the observed behavior and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Use a temporary repository and sanitized values.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the OS, agent and installation method. For Gitea, include Python, gt or tea, and Gitea versions.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized output
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: This report contains no secrets or private data.
+          required: true

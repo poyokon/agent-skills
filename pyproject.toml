@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-skills"
+version = "0.0.0"
+description = "Deterministic, stdlib-only Gitea pull-request review, merge, and release CLI tools."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["ruff==0.17.6"]
+
+[project.scripts]
+gitea-merge = "agent_skills.merge:main"
+gitea-release = "agent_skills.release:main"
+gitea-review = "agent_skills.review:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+  "E4",
+  "E7",
+  "E9",
+  "F",
+  "I",
+  "B",
+  "BLE",
+  "C4",
+  "ERA",
+  "PERF",
+  "PIE",
+  "RUF",
+  "S",
+  "SIM",
+  "UP",
+]
+ignore = [
+  "S603",
+  "S607",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["S311"]

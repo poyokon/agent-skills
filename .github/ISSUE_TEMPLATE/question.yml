@@ -1,0 +1,40 @@
+name: Question
+description: Ask for help using or configuring a skill or CLI tool.
+title: "question: "
+labels: ["question"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Skill or tool
+      options:
+        - gitea-review
+        - gitea-merge
+        - gitea-release
+        - organize-workspace
+        - Installation or updates
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: Explain what you are trying to accomplish and where you are blocked.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the OS, agent and installation method. For Gitea, include Python, gt or tea, and Gitea versions.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmation
+      options:
+        - label: I read the README and SUPPORT.md.
+          required: true
+        - label: This question contains no secrets or private data.
+          required: true

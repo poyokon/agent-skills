@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.DS_Store
+build/
+dist/
+*.egg-info/
+
+# Local credentials and environment overrides
+auth.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore

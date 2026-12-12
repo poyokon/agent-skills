@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose an improvement to a skill, CLI tool, or repository tooling.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Target skill or tool
+      options:
+        - gitea-review
+        - gitea-merge
+        - gitea-release
+        - organize-workspace
+        - New skill or CLI tool
+        - Packaging, CI, or documentation
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Describe the workflow problem, not only the proposed solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain inputs, outputs, safety boundaries, and failure behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: The proposal is not specific to a private repository or organization.
+          required: true
