@@ -17,7 +17,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = ROOT / "src"
 PKG_ROOT = SRC_ROOT / "agent_skills"
-CLI_MODULES = ("merge.py", "release.py", "review.py")
+GITEA_CLI_MODULES = ("merge.py", "release.py", "review.py")
+CLI_MODULES = (*GITEA_CLI_MODULES, "public_text.py")
+SKILL_ENTRYPOINTS = {
+    "gitea-merge": "merge.py",
+    "gitea-release": "release.py",
+    "gitea-review": "review.py",
+    "public-text": "public_text.py",
+}
 SKILLS = ROOT / "skills"
 
 
@@ -31,6 +38,7 @@ class PackageLayoutTests(unittest.TestCase):
                 "gitea-merge": "agent_skills.merge:main",
                 "gitea-release": "agent_skills.release:main",
                 "gitea-review": "agent_skills.review:main",
+                "public-text": "agent_skills.public_text:main",
             },
         )
         added = False
@@ -84,7 +92,7 @@ class PackageLayoutTests(unittest.TestCase):
 
     def test_skill_metadata_matches_directory_and_invocation(self) -> None:
         skills = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
-        expected = {f"gitea-{Path(module).stem}" for module in CLI_MODULES}
+        expected = set(SKILL_ENTRYPOINTS)
         self.assertLessEqual(expected | {"organize-workspace"}, skills)
         for name in sorted(skills):
             with self.subTest(skill=name):
@@ -101,7 +109,7 @@ class PackageLayoutTests(unittest.TestCase):
                 self.assertRegex(ui, rf'(?m)^  default_prompt: ".*\${name}\b')
 
     def test_gitea_skills_run_independently_after_copy(self) -> None:
-        for module in CLI_MODULES:
+        for module in GITEA_CLI_MODULES:
             skill = SKILLS / f"gitea-{Path(module).stem}"
             with self.subTest(skill=skill.name), tempfile.TemporaryDirectory() as tmp:
                 doc = (skill / "SKILL.md").read_text(encoding="utf-8")
@@ -153,13 +161,75 @@ class PackageLayoutTests(unittest.TestCase):
                     set(re.findall(r"--[a-z][a-z0-9-]+", doc)), options
                 )
 
+    def test_public_text_skill_runs_independently_after_copy(self) -> None:
+        skill = SKILLS / "public-text"
+        module = "public_text.py"
+        doc = (skill / "SKILL.md").read_text(encoding="utf-8")
+        paths = re.findall(r"scripts/[\w.-]+\.py", doc)
+        self.assertEqual(set(paths), {f"scripts/{module}"})
+        scripts_dir = skill / "scripts"
+        self.assertEqual([p.name for p in scripts_dir.iterdir()], [module])
+        link = scripts_dir / module
+        self.assertFalse(link.readlink().is_absolute())
+        self.assertEqual(link.resolve(strict=True), PKG_ROOT / module)
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = shutil.copytree(skill, Path(tmp) / skill.name)
+            script = installed / "scripts" / module
+            self.assertTrue(os.access(script, os.X_OK))
+            result = subprocess.run(
+                [sys.executable, "-IS", str(script), "--help"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(module, result.stdout)
+            options = set(re.findall(r"--[a-z][a-z0-9-]+", result.stdout))
+            self.assertLessEqual(set(re.findall(r"--[a-z][a-z0-9-]+", doc)), options)
+
+            clean = Path(tmp) / "clean.txt"
+            clean.write_text("fix(ui): align rows\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env["HOME"] = tmp
+            quiet = subprocess.run(
+                [
+                    sys.executable,
+                    "-IS",
+                    str(script),
+                    "--quiet",
+                    "--commit-file",
+                    str(clean),
+                ],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(quiet.returncode, 0, quiet.stdout + quiet.stderr)
+            self.assertEqual(quiet.stdout, "")
+
+            flagged = Path(tmp) / "flagged.txt"
+            flagged.write_text("fix: bad\n\nsub-agent review\n", encoding="utf-8")
+            failed = subprocess.run(
+                [sys.executable, "-IS", str(script), "--commit-file", str(flagged)],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("Commit message, line 3", failed.stderr)
+
     def test_readmes_link_to_current_skill_entrypoints(self) -> None:
         for filename in ("README.md", "README.zh-CN.md"):
             doc = (ROOT / filename).read_text(encoding="utf-8")
             for folder in SKILLS.glob("*/SKILL.md"):
                 self.assertIn(f"]({folder.relative_to(ROOT).as_posix()})", doc)
-            for module in CLI_MODULES:
-                path = f"skills/gitea-{Path(module).stem}/scripts/{module}"
+            for skill_name, module in SKILL_ENTRYPOINTS.items():
+                path = f"skills/{skill_name}/scripts/{module}"
                 self.assertIn(f"]({path})", doc)
                 self.assertIn(f"](src/agent_skills/{module})", doc)
 

@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-提供 4 个 Agent Skill，覆盖工作区整理和 Gitea 工作流。3 个 Gitea Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
+提供 5 个 Agent Skill，覆盖工作区整理、公开文本检查和 Gitea 工作流。4 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
 
 [English](README.md)
 
@@ -15,10 +15,11 @@
 | [gitea-review](skills/gitea-review/SKILL.md) | 评审或复审 PR，默认提交正式评审并回读验证。明确要求只读或内部评审时不提交。 | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | 校验门禁并合并普通 PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | 通过 Release Please 发布并核验版本 | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
+| [public-text](skills/public-text/SKILL.md) | 发布前检查提交说明、PR 草稿、事件与评审正文，拦截内部归因、本机路径、内网地址及可选本地词表 | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
 
 ### 单独安装一个 Skill
 
-请完整克隆仓库并启用符号链接。每个 Gitea Skill 的入口和共享模块都通过相对链接指向 [src/agent_skills](src/agent_skills)。以下示例会**复制链接指向的文件**，让安装后的 Skill 可以脱离仓库独立运行。
+请完整克隆仓库并启用符号链接。每个带脚本的 Skill 的入口及共享模块都通过相对链接指向 [src/agent_skills](src/agent_skills)。以下示例会**复制链接指向的文件**，让安装后的 Skill 可以脱离仓库独立运行。
 
 在仓库根目录执行，可按需更换 `name` 与目标目录。目标已存在时会停止，保留原安装。
 
@@ -36,7 +37,7 @@ PY
 
 ## 安装 Python CLI
 
-Python 包提供 `gitea-review`、`gitea-merge` 和 `gitea-release` 三个命令行入口。Skill 需单独安装。
+Python 包提供 `gitea-review`、`gitea-merge`、`gitea-release` 和 `public-text` 四个命令行入口。Skill 需单独安装。
 
 ```bash
 uv tool install .
@@ -50,6 +51,7 @@ uv tool install .
 src/agent_skills/review.py --help
 src/agent_skills/merge.py --repo /path/to/checkout --pr 123 --dry-run
 src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
+src/agent_skills/public_text.py --help
 ```
 
 ## 命令行工具
@@ -57,6 +59,7 @@ src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 - `gitea-review`（`src/agent_skills/review.py`）通过 API 对 PR 分级并缓存有限范围的 diff，在认证前检查评审正文中的私有信息，核对 head 后提交并回读评审。正文须为多行，最多 4,000 字符。
 - `gitea-merge`（`src/agent_skills/merge.py`）校验 CI 和评审门禁、选择合并策略并校验 squash 标题。合并后默认清理特性分支，传入 `--keep-branch` 可保留。
 - `gitea-release`（`src/agent_skills/release.py`）：Release Please PR 校验、合并及发布工作流/Tag/Gitea Release 核验。
+- `public-text`（`src/agent_skills/public_text.py`）检查待发布的提交说明、Git `commit-msg` 钩子文件、PR 草稿、GitHub `pull_request` 事件与正式评审正文，报错不回显被拦内容。
 
 ## Gitea Skill 和命令行工具的环境要求
 
@@ -65,12 +68,14 @@ src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 
 ## 检查待发布文本
 
-[正文检查脚本](scripts/check_pr_text.py) 只读取指定的待发布文本。它不会遍历仓库，也不会扫描代码差异、Skill 指令、规则定义或测试样例。显式指定为草稿的文件会按正文全文检查，不按路径豁免。行内评论只检查 JSON 数组中每条评论的 `body` 字段。
+[正文检查脚本](src/agent_skills/public_text.py)（同时提供 `public-text` Skill、CLI 命令以及兼容入口 [scripts/check_pr_text.py](scripts/check_pr_text.py)）只读取指定的待发布文本。它不会遍历仓库，也不会扫描代码差异、Skill 指令、规则定义或测试样例。显式指定为草稿的文件会按正文全文检查，不按路径豁免。行内评论只检查 JSON 数组中每条评论的 `body` 字段。
 
 ```bash
-python3 -B scripts/check_pr_text.py --commit HEAD
-python3 -B scripts/check_pr_text.py --title 'fix: 对齐表格行' --body-file draft.md
-python3 -B scripts/check_pr_text.py --review-file review.md --comments-file comments.json
+src/agent_skills/public_text.py --commit HEAD
+src/agent_skills/public_text.py --commit-file commit-message.txt
+src/agent_skills/public_text.py --commit-hook .git/COMMIT_EDITMSG
+src/agent_skills/public_text.py --title 'fix: 对齐表格行' --body-file draft.md
+src/agent_skills/public_text.py --review-file review.md --comments-file comments.json
 ```
 
 检查 PR 草稿时，可用 `--base` 和 `--head` 传入完整提交号，一并检查该范围内所有新增提交的说明。使用 `--event` 传入 GitHub 的 `pull_request` 事件时，脚本检查当前标题、描述和同一范围的提交说明。仓库卫生检查和密钥扫描独立运行。
