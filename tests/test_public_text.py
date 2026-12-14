@@ -1,21 +1,288 @@
-"""Exercise the outgoing text checker in a disposable Git repository."""
+"""Exercise the single-source public text policy and CLI across bilingual cases."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
-CHECK = Path(__file__).resolve().parents[1] / "scripts/check_pr_text.py"
-FLAGGED = "Example\nsub-agent private-marker"
+ROOT = Path(__file__).resolve().parents[1]
 
 
-class PublicTextTests(unittest.TestCase):
-    def setUp(self):
+def load_public_text():
+    spec = importlib.util.spec_from_file_location(
+        "agent_skills_public_text_under_test",
+        ROOT / "src/agent_skills/public_text.py",
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("Unable to load src/agent_skills/public_text.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PUBLIC_TEXT = load_public_text()
+check_public_text = PUBLIC_TEXT.check_public_text
+validate_pr_title = PUBLIC_TEXT.validate_pr_title
+
+CHECK = ROOT / "scripts/check_pr_text.py"
+FLAGGED = "Example\nsub-agent review private-marker"
+
+
+class PublicTextPolicyTests(unittest.TestCase):
+    def test_titles_and_invisible_control_boundaries(self) -> None:
+        for title in (
+            "fix(sidebar): 统一项目行间距",
+            "chore(main): release 1.0.0",
+            "build(deps-dev): bump types",
+            "feat(api)!: change response",
+            "fix(next-prompt): 支持 codex-cli 预测后端",
+            "fix(live-speed): 调整「子代理执行中」等待状态文案",
+            "fix(live-speed): 修复由子代理调用引起的等待计时异常",
+            "fix(ui): ✨ 优化图标显示与 café 文本",
+            "docs(review): clarify static analysis and local machine setup",
+        ):
+            with self.subTest(title=title):
+                validate_pr_title(title)
+                check_public_text(title, "PR title")
+        for title in (
+            "No type",
+            "fix: ",
+            "fix(): missing scope",
+            "fix: \u200b",
+            "fix: \u200b\u200c ",
+            "fix: \ufeff",
+            "fix: \u200e",
+            "fix: \u200f",
+            "fix: \u202e\u200e ",
+            "fix: \ufe0f",
+            "fix: \u034f",
+            "fix: \u2800",
+            "fix: \u3164",
+            "fix: \u0301",
+            "fix: ok\u2028next",
+            "fix: ok\u2029next",
+            "fix: \x07",
+        ):
+            with self.subTest(title=title), self.assertRaises(ValueError):
+                validate_pr_title(title)
+
+    def test_rejects_bilingual_internal_review_attribution_paths_and_private_ips(
+        self,
+    ) -> None:
+        users_path = str(PurePosixPath("/", "Users", "example"))
+        volumes_path = str(PurePosixPath("/", "Volumes", "example"))
+        home_path = str(PurePosixPath("/", "home", "example"))
+        win_path = str(PureWindowsPath("C:/", "Users", "example"))
+        escaped_win_path = win_path.replace("\\", "\\\\")
+        for text in (
+            "主代理核验",
+            "主\u200b代理核验",
+            "主\u200e代理核验",
+            "主代理负责评审\uff0c子代理负责核验",
+            "主代理负责代码评审",
+            "由子代理进行代码审查",
+            "经主代理独立复审",
+            "由主代理完成了复审",
+            "子代理已完成复审",
+            "子代理\uff1a评审通过",
+            "经子代理评审确认",
+            "复审由子代理完成",
+            "子代理复审通过",
+            "静态评审",
+            "模型核验",
+            "双模型会审",
+            "由人工智能生成",
+            "由 AI 生成",
+            "本 PR 由 AI 自动生成",
+            "本次提交由模型生成",
+            "由 Claude Code 生成",
+            "由 GitHub Copilot 编写",
+            "由 ChatGPT 审查",
+            "本次评审由 AI 完成",
+            "sub-agent review",
+            "sub\u2011agent review",
+            "sub-agent handoff",
+            "Sub-agent code review",
+            "Sub-agent reviewed the PR",
+            "Sub-agent has reviewed this PR",
+            "Sub-agent performed the review",
+            "Sub-agents reviewed the patch",
+            "Review by a sub-agent",
+            "Review performed by Codex",
+            "Review performed by Claude",
+            "Review completed by Gemini",
+            "Review conducted by Claude",
+            "Review done by Gemini",
+            "Review performed by Claude[bot]",
+            "Review performed by Gemini[bot]",
+            "main agent review",
+            "primary agent verification",
+            "dual-model review",
+            "cross-model review",
+            "multi-model verification",
+            "static review",
+            "reviewer role",
+            "reviewer session",
+            "AI-generated",
+            "AI\u2013generated",
+            "AI-assisted",
+            "AI\u2011assisted",
+            "LLM-generated",
+            "reviewed by sub-agent",
+            "reviewed by the main agent",
+            "reviewed by an orchestrator",
+            "reviewed by a model",
+            "reviewed by Codex",
+            "Reviewed by: Codex",
+            "REVIEWED BY CLAUDE",
+            "verified with an LLM",
+            "written by AI",
+            "assisted by an LLM",
+            "created by AI",
+            "Commit message generated by AI",
+            "PR summary generated by ChatGPT",
+            "This PR was generated by a model.",
+            "This PR was generated by OpenAI Codex.",
+            "This patch was written by the model.",
+            "Generated by Claude",
+            "Generated with Claude Code",
+            "Generated with Claude-Code",
+            "Generated with Google Gemini",
+            "Generated by Gemini-CLI",
+            "Generated with [Claude Code](https://example.org)",
+            "Generated by __ChatGPT__",
+            "Generated by GitHub Copilot",
+            "generated by AI",
+            "Generated by A\ufe0fI",
+            "Reviewed-by: Codex",
+            "- Reviewed-by: Codex",
+            "Reviewed-by: sub-agent",
+            "Co-Authored-By: Claude <noreply@anthropic.com>",
+            "Co-Authored-By: Claude Code <noreply@anthropic.com>",
+            "Co-Authored-By: Gemini <noreply@google.com>",
+            "Co-Authored-By: Gemini CLI <bot@example.org>",
+            "Co-authored-by: ChatGPT <test@example.org>",
+            "Co-Authored-By: GitHub Copilot <copilot@github.com>",
+            "Co-Authored-By: AI Assistant <dev@example.org>",
+            users_path,
+            volumes_path,
+            home_path,
+            f"HOME={home_path}",
+            f"PATH={home_path}/bin:$PATH",
+            f"--prefix={home_path}/build",
+            f"**{home_path}/report**",
+            f"_{home_path}_",
+            f"__{home_path}__",
+            f"__{users_path}__",
+            f"__{volumes_path}__",
+            f"请打开{home_path}/report",
+            f"配置文件{home_path}/.config",
+            f"...{users_path}",
+            f"clang -I{users_path}/include",
+            f"-L{volumes_path}/lib",
+            f"file://127.0.0.1{users_path}/a",
+            f"/{home_path}/path",
+            f"输出为\u2026{users_path}/x",
+            f"https://example.org/guide\uff01{users_path}/x",
+            f"路径\uff1a{users_path}",
+            f"日志保存到{users_path}/report.txt",
+            f"输出目录为{home_path}/log",
+            f"导出到{volumes_path}/data",
+            "配置位于~/.config/app",
+            f"path:{volumes_path}",
+            f"|https://example.org/guide|{users_path}/report.txt|",
+            f"|https://example.org?tab=1|{users_path}/report.txt|",
+            f"|https://example.org#top|{users_path}/report.txt|",
+            f"|https://example.org/guide?tab=1#top|{users_path}/report.txt|",
+            f"参考 https://example.org/home/overview`{users_path}`",
+            f"https://example.org/home/overview\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1\uff1a{users_path}",
+            f"https://example.org/home/overview#top\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1#top\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1#top:{volumes_path}",
+            f"https://example.org/home/overview({users_path})",
+            f"https://example.org:8443\uff1a{users_path}",
+            "https://example.org/home?tab=1:~/.config",
+            f"https://example.org/home#top:{win_path}",
+            f"dir:{win_path}",
+            escaped_win_path,
+            f"file://{PurePosixPath('/', 'Users', 'example', 'work', 'app.ts')}",
+            f"file://localhost{PurePosixPath('/', 'Users', 'example', 'report.txt')}",
+            f"file://localhost{PurePosixPath('/', 'home', 'example')}",
+            "~/.config",
+            "cfg:~/.config",
+            win_path,
+            "10.1.2.3",
+            "172.16.1.1",
+            "172.31.255.255",
+            "192.168.0.1:8080",
+            "https://192.168.1.1/home/admin",
+            "…192.168.1.1",
+            "...10.0.0.1",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError) as error:
+                check_public_text(f"## Check\n{text} private-marker", "PR description")
+            self.assertIn("PR description, line 2", str(error.exception))
+            self.assertNotIn("private-marker", str(error.exception))
+
+    def test_allows_bilingual_product_terms_human_names_urls_and_boundaries(
+        self,
+    ) -> None:
+        for text in (
+            "回合输出文本前若存在工具调用、等待或子代理委派\uff0c累计用量不再单独归因到末尾短文本窗口。",
+            "界面状态文案「子代理执行中」与「子代理调用 3 次」显示正常。",
+            "由子代理执行时暂停测速\uff0c通过子代理调用更新计数\uff0c并保留主代理与子代理的会话树。",
+            "由子代理调用更新评审面板。",
+            "统计由模型生成的 token 数并显示由 AI 生成的摘要长度。",
+            "修复由子代理调用引起的等待计时异常。",
+            "支持 codex-cli、antigravity-cli 后端与 Codex、Claude、Gemini 会话日志解析。",
+            "Handle sub-agent delegation wait and recovery on the local machine.",
+            "Measure tokens generated by a model during tool waits.",
+            "Count tokens generated by an LLM and show tokens generated by the agent.",
+            "Count output generated by the model across streamed steps.",
+            "Run static analysis and standard code review before release.",
+            "Improve the AI assistant panel and Claude transcript parser.",
+            "Reviewed by Claude Martin and written by Claude Shannon.",
+            "Review performed by Claude Martin。",
+            "Reviewed by Claude-Jean Dupont and written by Claude Émile.",
+            "Reviewed by Claude O'Neil, Claude O\u2019Neil, Claude Łukasz, Claude MARTIN, and Claude van Damme.",
+            "Reviewed by Gemini-Jean Brown.",
+            "Co-Authored-By: Claudette Martin <dev@example.org>",
+            "Co-Authored-By: Claude Martin <claude@example.com>",
+            "Co-Authored-By: Claude-Jean Dupont <cj@example.com>",
+            "Co-Authored-By: Alice <alice@example.com>",
+            "Co-Authored-By: Alice <alice@startup.ai>",
+            "Co-Authored-By: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+            "参考 https://example.org/home/overview 与 https://example.org:8443/Users/guide?tab=1#top 文档。",
+            "支持 https://example.org/文档/home/index、https://example.org/a(b)/home/index、https://example.org/a(b/c)/home/index 与 https://[2001:db8::1]/home/index。",
+            "相对路径 目录/home/index.md、foo_bar/home/index.md、docs/home/index.md、docs/中文/home/index.md、docs/api/中文/home/index.md、../docs/中文/home/index.md 与 client/sidebar-view/view.tsx 检查通过。",
+            "172.15.1.1 172.32.1.1 192.0.2.1 1.192.168.1.1",
+        ):
+            with self.subTest(text=text):
+                check_public_text(text, "Review")
+
+    def test_trailer_line_number_preserves_preceding_blank_line(self) -> None:
+        text = "OK\n\nCo-Authored-By: Claude <bot@example.org>\nNext line"
+        with self.assertRaises(ValueError) as error:
+            check_public_text(text, "PR description")
+        self.assertIn("PR description, line 3", str(error.exception))
+
+    def test_long_chinese_text_scans_linearly(self) -> None:
+        check_public_text(
+            "这是用于验证线性扫描性能的常规中文说明。" * 4000, "PR description"
+        )
+        check_public_text("目录/home/index.md " * 2000, "PR description")
+        check_public_text("/" * 20000 + "ok", "PR description")
+
+
+class PublicTextCliTests(unittest.TestCase):
+    def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(
@@ -24,23 +291,23 @@ class PublicTextTests(unittest.TestCase):
             XDG_CONFIG_HOME=str(self.root / ".config"),
         )
 
-    def write(self, path, text):
+    def write(self, path: str, text: str) -> Path:
         target = self.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         return target
 
-    def git(self, *args):
+    def git(self, *args: str) -> str:
         return subprocess.check_output(
             ["git", *args], cwd=self.root, env=self.env, text=True
         ).strip()
 
-    def commit(self, message):
+    def commit(self, message: str) -> str:
         self.git("add", "--all")
         self.git("commit", "--allow-empty", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def history(self):
+    def history(self) -> tuple[str, str]:
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
@@ -56,9 +323,9 @@ class PublicTextTests(unittest.TestCase):
             self.write(name, FLAGGED)
         return base, self.commit("feat: add example files")
 
-    def check(self, *args, error=None):
+    def check(self, *args: object, error: str | None = None) -> None:
         result = subprocess.run(
-            [sys.executable, "-B", str(CHECK), *args],
+            [sys.executable, "-B", str(CHECK), *(str(arg) for arg in args)],
             cwd=self.root,
             env=self.env,
             text=True,
@@ -73,7 +340,7 @@ class PublicTextTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
 
-    def test_only_messages_are_scanned_even_when_files_change(self):
+    def test_only_messages_are_scanned_even_when_files_change(self) -> None:
         base, head = self.history()
         self.write("skills/example/SKILL.md", FLAGGED + "\nlocal change")
         self.write("untracked.md", FLAGGED)
@@ -91,16 +358,16 @@ class PublicTextTests(unittest.TestCase):
             head,
         )
 
-    def test_event_checks_edits_and_every_new_commit_but_no_metadata(self):
+    def test_event_checks_edits_and_every_new_commit_but_no_metadata(self) -> None:
         base, head = self.history()
-        pr = {
+        pr: dict[str, object] = {
             "title": "chore(main): release 1.0.0",
             "body": None,
             "base": {"sha": base},
-            "head": {"sha": head, "ref": "sub-agent"},
+            "head": {"sha": head, "ref": "sub-agent-review"},
         }
 
-        def event():
+        def event() -> Path:
             return self.write(
                 "event.json",
                 json.dumps(
@@ -112,14 +379,16 @@ class PublicTextTests(unittest.TestCase):
         pr["body"] = FLAGGED
         self.check("--event", event(), error="PR description, line 2")
         pr["body"] = "Updated."
-        pr["title"] = "feat: sub-agent private-marker"
+        pr["title"] = "feat: \u200b"
+        self.check("--event", event(), error="Conventional Commits")
+        pr["title"] = "feat: dual-model review private-marker"
         self.check("--event", event(), error="PR title, line 1")
         pr["title"] = "fix: 更新说明"
         first = self.commit("fix: update\n\n" + FLAGGED)
-        pr["head"]["sha"] = self.commit("fix: final")
+        pr["head"] = {"sha": self.commit("fix: final"), "ref": "sub-agent-review"}
         self.check("--event", event(), error=f"Commit {first[:12]}, line 4")
 
-    def test_explicit_publication_is_checked_regardless_of_filename(self):
+    def test_explicit_publication_is_checked_regardless_of_filename(self) -> None:
         for name in (
             "skills/example/SKILL.md",
             "src/public_text.py",
@@ -136,7 +405,7 @@ class PublicTextTests(unittest.TestCase):
                 )
                 self.check("--review-file", draft, error="Review body, line 2")
 
-    def test_only_outgoing_inline_bodies_are_checked(self):
+    def test_only_outgoing_inline_bodies_are_checked(self) -> None:
         review = self.write("review.md", "Changes verified.")
         items = [{"path": "tests/sub-agent.py", "diff_hunk": FLAGGED, "body": "OK"}]
         comments = self.write("comments.json", json.dumps(items))
@@ -147,15 +416,37 @@ class PublicTextTests(unittest.TestCase):
         self.write("comments.json", '[{"path": "tests/fixture.md"}]')
         self.check("--comments-file", comments, error="invalid body")
 
-    def test_private_terms_apply_to_local_drafts_only(self):
-        self.write(".config/git/public-text/terms.txt", "private-marker")
+    def test_private_terms_apply_to_local_drafts_only_and_ignore_comments(
+        self,
+    ) -> None:
+        base, head = self.history()
+        self.write(
+            ".config/git/public-text/terms.txt",
+            "\ufeff# personal terms\n\nprivate-marker\n",
+        )
         draft = self.write("draft.md", "PRIVATE-MARKER")
+        comment_only = self.write("comment.md", "Mention # personal terms cleanly.")
+        self.check("--title", "fix: align rows", "--body-file", comment_only)
         self.check(
             "--title", "fix: align rows", "--body-file", draft, error="private term"
         )
         self.check("--review-file", draft, error="private term")
+        event = self.write(
+            "event.json",
+            json.dumps(
+                {
+                    "pull_request": {
+                        "title": "fix: align rows",
+                        "body": "PRIVATE-MARKER",
+                        "base": {"sha": base},
+                        "head": {"sha": head},
+                    }
+                }
+            ),
+        )
+        self.check("--event", event)
 
-    def test_rejects_missing_mixed_or_invalid_inputs(self):
+    def test_rejects_missing_mixed_or_invalid_inputs(self) -> None:
         self.check(error="Select a commit")
         self.check("--commit", "--all", error="expected one argument")
         self.check("--commit", "HEAD", "--body-file", "draft.md", error="together")

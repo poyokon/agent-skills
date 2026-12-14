@@ -1907,7 +1907,7 @@ class ReviewTests(GiteaFixtureTests):
             "--state",
             "approve",
         ]
-        flagged = "Review\n本机确认 private-marker"
+        flagged = "Review\n经子代理评审 private-marker"
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.object(review, "resolve_auth") as auth,
@@ -1939,7 +1939,7 @@ class ReviewTests(GiteaFixtureTests):
                 "--state",
                 "approve",
                 "--body",
-                "Review\nKeychain",
+                "Review\nReviewed by sub-agent",
                 "--allow-flagged-text",
             ]
         )
