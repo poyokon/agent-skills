@@ -11,9 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agent_skills.public_text import check_public_text
+from agent_skills.public_text import check_public_text, validate_pr_title
 
-TITLE = re.compile(r"[a-z][a-z0-9-]*(?:\([^\s()]+\))?!?: \S[^\r\n]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -55,8 +54,7 @@ def check_commits(base: str, head: str, *, local: bool) -> None:
 
 
 def check_pr(title: str, body: str | None, *, local: bool = False) -> None:
-    if not isinstance(title, str) or not TITLE.fullmatch(title):
-        raise ValueError("Use a Conventional Commits title, e.g. fix(ui): align rows.")
+    validate_pr_title(title)
     if body is not None and not isinstance(body, str):
         raise ValueError("Invalid PR description.")
     check_public_text(title, "PR title", local=local)
