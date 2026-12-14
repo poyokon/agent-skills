@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Four Agent Skills for workspace organization and Gitea workflows. The three Gitea skills share their implementation with the standard-library Python CLI.
+Five Agent Skills for workspace organization, public text checks, and Gitea workflows. The four script-backed skills share their implementation with the standard-library Python CLI.
 
 [简体中文](README.zh-CN.md)
 
@@ -15,10 +15,11 @@ Four Agent Skills for workspace organization and Gitea workflows. The three Gite
 | [gitea-review](skills/gitea-review/SKILL.md) | Review or re-review a PR. Submit and verify by default unless the user requests a read-only or internal review. | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | Check gates and merge an ordinary PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
+| [public-text](skills/public-text/SKILL.md) | Check outgoing commit messages, PR drafts, events, and reviews for internal attribution, local paths, private IPs, and optional local terms | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
 
 ### Install one skill
 
-Use a full Git checkout with symlinks enabled. Each Gitea skill links its entry script and shared modules to [src/agent_skills](src/agent_skills). The example below **copies the linked files** so the skill can run independently of the checkout.
+Use a full Git checkout with symlinks enabled. Each script-backed skill links its entry script and any shared modules to [src/agent_skills](src/agent_skills). The example below **copies the linked files** so the skill can run independently of the checkout.
 
 Run it from the repository root. Adjust `name` and the destination for your agent. An existing destination stops the copy.
 
@@ -36,7 +37,7 @@ In the instructions, `<skill-dir>` is the selected skill's directory. For exampl
 
 ## Install the Python CLI
 
-The Python package installs the commands `gitea-review`, `gitea-merge`, and `gitea-release`. Skill installation is separate.
+The Python package installs the commands `gitea-review`, `gitea-merge`, `gitea-release`, and `public-text`. Skill installation is separate.
 
 ```bash
 uv tool install .
@@ -50,6 +51,7 @@ Or run any module directly without installing:
 src/agent_skills/review.py --help
 src/agent_skills/merge.py --repo /path/to/checkout --pr 123 --dry-run
 src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
+src/agent_skills/public_text.py --help
 ```
 
 ## CLI tools
@@ -57,6 +59,7 @@ src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 - `gitea-review` (`src/agent_skills/review.py`) classifies PRs via the API, caches bounded diffs, checks outgoing review text for private details before authentication, verifies the head, and reads back each submitted review. Reviews require multiple lines and at most 4,000 characters.
 - `gitea-merge` (`src/agent_skills/merge.py`) checks the merge gates, chooses a strategy and validates squash titles. It cleans up the merged feature branch by default. Use `--keep-branch` to preserve it.
 - `gitea-release` (`src/agent_skills/release.py`): Release Please PR validation, merge, and workflow/tag/Gitea Release verification.
+- `public-text` (`src/agent_skills/public_text.py`) checks outgoing commit messages, commit-msg hook files, PR drafts, GitHub `pull_request` events, and formal review text without echoing rejected content.
 
 ## Requirements for Gitea skills and commands
 
@@ -65,12 +68,14 @@ src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 
 ## Check outgoing text
 
-[The text checker](scripts/check_pr_text.py) reads only the messages selected for publication. It never walks the repository or scans diffs, skill instructions, rule definitions or test fixtures. A file explicitly supplied as a draft is checked in full, regardless of its path. For inline comments, only the `body` of each JSON array entry is checked.
+[The text checker](src/agent_skills/public_text.py) (also exposed via the `public-text` skill, CLI command, and compatibility wrapper [scripts/check_pr_text.py](scripts/check_pr_text.py)) reads only the messages selected for publication. It never walks the repository or scans diffs, skill instructions, rule definitions or test fixtures. A file explicitly supplied as a draft is checked in full, regardless of its path. For inline comments, only the `body` of each JSON array entry is checked.
 
 ```bash
-python3 -B scripts/check_pr_text.py --commit HEAD
-python3 -B scripts/check_pr_text.py --title 'fix: align rows' --body-file draft.md
-python3 -B scripts/check_pr_text.py --review-file review.md --comments-file comments.json
+src/agent_skills/public_text.py --commit HEAD
+src/agent_skills/public_text.py --commit-file commit-message.txt
+src/agent_skills/public_text.py --commit-hook .git/COMMIT_EDITMSG
+src/agent_skills/public_text.py --title 'fix: align rows' --body-file draft.md
+src/agent_skills/public_text.py --review-file review.md --comments-file comments.json
 ```
 
 To include all new commit messages in a PR draft check, supply both `--base` and `--head` as full commit IDs. A GitHub `pull_request` event supplied with `--event` selects the current title, description and that same commit range. Repository hygiene and secret scans run separately.

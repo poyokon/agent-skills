@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-skills"
 version = "0.0.0"
-description = "Deterministic, stdlib-only Gitea pull-request review, merge, and release CLI tools."
+description = "Deterministic, stdlib-only Agent Skills and CLI tools for Gitea workflows and public text checks."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -18,6 +18,7 @@ dev = ["ruff==0.17.6"]
 gitea-merge = "agent_skills.merge:main"
 gitea-release = "agent_skills.release:main"
 gitea-review = "agent_skills.review:main"
+public-text = "agent_skills.public_text:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

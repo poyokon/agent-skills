@@ -1,12 +1,27 @@
+#!/usr/bin/env python3
 """Check outgoing public text without echoing submitted content in errors."""
 
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import re
+import subprocess
+import sys
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
 TITLE = re.compile(r"[a-z][a-z0-9-]*(?:\([^\s()]+\))?!?: \S[^\r\n]*")
+SHA = re.compile(r"[0-9a-f]{40}")
+_SCISSORS_TAIL = b"------------------------ >8 ------------------------"
+_VERBOSE_DIFF_PREFIXES = (b"diff --git ", b"diff --cc ", b"diff --combined ")
+_AUTO_COMMENT_CHARS = ("#", ";", "@", "!", "$", "%", "^", "&", "|", ":")
+_COMMIT_CLEANUP_MODES = frozenset(
+    {"default", "strip", "scissors", "whitespace", "verbatim"}
+)
 _BLANK_FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 _FORBIDDEN_TITLE_CATEGORIES = frozenset(("Cc", "Cs", "Zl", "Zp"))
 _HYPHEN_AND_APOS_MAP = {
@@ -464,3 +479,535 @@ def check_public_text(text: str, field: str, *, local: bool = False) -> None:
         folded = matched_text.casefold()
         if any(term in folded for term in _local_terms()):
             raise ValueError(f"{field}: remove a private term.")
+
+
+def _check_messages(*revisions: str, local: bool) -> None:
+    log = subprocess.run(
+        [
+            "git",
+            "log",
+            "-z",
+            "--no-patch",
+            "--no-show-signature",
+            "--no-notes",
+            "--format=%H%x00%B",
+            *revisions,
+            "--",
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    fields = log.removesuffix(b"\0").decode("utf-8").split("\0")
+    if not log.endswith(b"\0") or len(fields) % 2:
+        raise ValueError("Missing or malformed commit history.")
+    for offset in range(0, len(fields), 2):
+        sha, message = fields[offset : offset + 2]
+        if not SHA.fullmatch(sha):
+            raise ValueError("Invalid commit ID in history.")
+        check_public_text(message, f"Commit {sha[:12]}", local=local)
+
+
+def check_commits(base: str, head: str, *, local: bool) -> None:
+    """Check every commit message in the full-SHA range base..head."""
+    if not all(isinstance(s, str) and SHA.fullmatch(s) for s in (base, head)):
+        raise ValueError("Expected full base and head commit IDs.")
+    shallow = subprocess.check_output(
+        ["git", "rev-parse", "--is-shallow-repository"], stderr=subprocess.PIPE
+    )
+    if shallow.strip() != b"false":
+        raise ValueError("Fetch full history before checking PR commits.")
+    _check_messages(f"{base}..{head}", local=local)
+
+
+def check_commit_file(path: Path, *, local: bool = True) -> None:
+    """Check a raw commit message file verbatim without stripping comments."""
+    check_public_text(path.read_text(encoding="utf-8"), "Commit message", local=local)
+
+
+def _split_lf_bytes(data: bytes) -> list[bytes]:
+    if not data:
+        return []
+    parts = data.split(b"\n")
+    lines = [part + b"\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+
+def _split_lf_str(text: str) -> list[str]:
+    if not text:
+        return []
+    parts = text.split("\n")
+    lines = [part + "\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+
+def _strip_crlf_bytes(raw_line: bytes) -> bytes:
+    line = raw_line[:-1] if raw_line.endswith(b"\n") else raw_line
+    if line.endswith(b"\r"):
+        return line[:-1]
+    return line
+
+
+def _strip_crlf_str(line: str) -> str:
+    bare = line[:-1] if line.endswith("\n") else line
+    if bare.endswith("\r"):
+        return bare[:-1]
+    return bare
+
+
+def _git_stripspace_strips_prefix(config_dir: Path, prefix: str) -> bool | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(config_dir), "stripspace", "-s"],
+            input=prefix.encode("utf-8") + b" x\n",
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout == b""
+
+
+def _git_supports_comment_string(config_dir: Path) -> bool | None:
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(config_dir),
+                "-c",
+                "core.commentString=;;",
+                "stripspace",
+                "-s",
+            ],
+            input=b";; x\n; y\n",
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout == b"; y\n"
+
+
+def _parse_git_verbose(value: str | None) -> bool:
+    if value is None:
+        return True
+    lowered = value.strip().lower()
+    if lowered in {"true", "yes", "on"}:
+        return True
+    if lowered in {"false", "no", "off", ""}:
+        return False
+    try:
+        return int(lowered) > 0
+    except ValueError:
+        return False
+
+
+def _git_commit_hook_config(path: Path) -> tuple[str, str, bool]:
+    parent = path.parent
+    if parent.is_dir() and (
+        (parent / "HEAD").is_file() or (parent / "config").is_file()
+    ):
+        config_dir = parent
+    else:
+        config_dir = Path.cwd()
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(config_dir),
+                "config",
+                "--null",
+                "--get-regexp",
+                r"^(commit\.(cleanup|verbose)|core\.comment(char|string))$",
+            ],
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise ValueError("Cannot read Git commit configuration.") from exc
+    if result.returncode == 1:
+        return "default", "#", False
+    if result.returncode != 0:
+        raise ValueError("Cannot read Git commit configuration.")
+    if not result.stdout:
+        return "default", "#", False
+
+    cleanup = "default"
+    verbose = False
+    comment_entries: list[tuple[str, str]] = []
+    for record in result.stdout.rstrip(b"\x00").split(b"\x00"):
+        if not record:
+            continue
+        if b"\n" not in record:
+            key = record.decode("utf-8", errors="replace").lower()
+            if key == "commit.verbose":
+                verbose = _parse_git_verbose(None)
+            continue
+        raw_key, raw_value = record.split(b"\n", 1)
+        key = raw_key.decode("utf-8", errors="replace").lower()
+        value = raw_value.decode("utf-8", errors="replace")
+        if key == "commit.cleanup":
+            candidate = value.strip().lower()
+            if candidate in _COMMIT_CLEANUP_MODES:
+                cleanup = candidate
+        elif key == "commit.verbose":
+            verbose = _parse_git_verbose(value)
+        elif key in {"core.commentchar", "core.commentstring"}:
+            comment_entries.append((key, value))
+
+    if not comment_entries:
+        return cleanup, "#", verbose
+
+    for key, value in reversed(comment_entries):
+        if value.lower() == "auto":
+            if key == "core.commentchar":
+                return cleanup, "auto", verbose
+            supported = _git_supports_comment_string(config_dir)
+            if supported is None:
+                raise ValueError("Cannot read Git commit configuration.")
+            if supported:
+                return cleanup, "auto", verbose
+            continue
+        if not value:
+            continue
+        stripped = _git_stripspace_strips_prefix(config_dir, value)
+        if stripped is None:
+            raise ValueError("Cannot read Git commit configuration.")
+        if stripped:
+            return cleanup, value, verbose
+    return cleanup, "#", verbose
+
+
+def _is_comment_line_bytes(raw_line: bytes, prefix: str) -> bool:
+    return _strip_crlf_bytes(raw_line).startswith(prefix.encode("utf-8"))
+
+
+def _is_scissors_line(raw_line: bytes, prefix: str) -> bool:
+    prefix_bytes = prefix.encode("utf-8")
+    body = _strip_crlf_bytes(raw_line).rstrip(b" \t")
+    if prefix_bytes.endswith(b" ") and body == prefix_bytes + _SCISSORS_TAIL:
+        return True
+    return body == prefix_bytes + b" " + _SCISSORS_TAIL
+
+
+def _find_scissors_index(raw_lines: list[bytes], comment_prefix: str) -> int | None:
+    if comment_prefix == "auto":
+        return None
+    for index, line in enumerate(raw_lines):
+        if _is_scissors_line(line, comment_prefix):
+            return index
+    return None
+
+
+def _is_verbose_diff_after(
+    raw_lines: list[bytes], scissors_idx: int, prefix: str
+) -> bool:
+    for raw_line in raw_lines[scissors_idx + 1 :]:
+        if _is_comment_line_bytes(raw_line, prefix):
+            continue
+        bare = _strip_crlf_bytes(raw_line)
+        if not bare:
+            continue
+        return bare.startswith(_VERBOSE_DIFF_PREFIXES)
+    return False
+
+
+def _strip_comment_lines(text: str, prefix: str) -> str:
+    return "".join(
+        line
+        for line in _split_lf_str(text)
+        if not _strip_crlf_str(line).startswith(prefix)
+    )
+
+
+def _effective_cleanup_mode(cleanup: str, *, editor_used: bool) -> str:
+    mode = cleanup.lower()
+    if mode not in _COMMIT_CLEANUP_MODES:
+        mode = "default"
+    if not editor_used and mode in {"default", "scissors"}:
+        return "whitespace"
+    if mode == "default":
+        return "strip"
+    return mode
+
+
+def clean_git_commit_message(
+    raw_bytes: bytes,
+    *,
+    cleanup: str = "default",
+    comment_prefix: str = "#",
+    editor_used: bool = True,
+    verbose: bool = False,
+) -> str:
+    """Apply Git commit-msg cleanup semantics before checking public text."""
+    mode = _effective_cleanup_mode(cleanup, editor_used=editor_used)
+    raw_lines = _split_lf_bytes(raw_bytes)
+    scissors_idx = _find_scissors_index(raw_lines, comment_prefix)
+    if (
+        scissors_idx is not None
+        and editor_used
+        and (
+            mode == "scissors"
+            or (
+                verbose
+                and _is_verbose_diff_after(raw_lines, scissors_idx, comment_prefix)
+            )
+        )
+    ):
+        raw_lines = raw_lines[:scissors_idx]
+
+    text = b"".join(raw_lines).decode("utf-8")
+    if mode == "strip" and comment_prefix != "auto":
+        return _strip_comment_lines(text, comment_prefix)
+    return text
+
+
+def _commit_hook_texts(
+    raw_bytes: bytes,
+    *,
+    cleanup: str = "default",
+    comment_prefix: str = "#",
+    editor_used: bool = True,
+    verbose: bool = False,
+) -> list[str]:
+    primary = clean_git_commit_message(
+        raw_bytes,
+        cleanup=cleanup,
+        comment_prefix=comment_prefix,
+        editor_used=editor_used,
+        verbose=verbose,
+    )
+    texts = [primary]
+    mode = _effective_cleanup_mode(cleanup, editor_used=editor_used)
+    if mode == "strip" and comment_prefix == "auto":
+        lines = _split_lf_str(primary)
+        texts.extend(
+            _strip_comment_lines(primary, candidate)
+            for candidate in _AUTO_COMMENT_CHARS
+            if any(_strip_crlf_str(line).startswith(candidate) for line in lines)
+        )
+    return texts
+
+
+def check_commit_hook(path: Path, *, local: bool = True) -> None:
+    """Check a Git commit-msg hook file using repository cleanup and comment config."""
+    cleanup, comment_prefix, verbose = _git_commit_hook_config(path)
+    editor_used = os.environ.get("GIT_EDITOR") != ":"
+    for text in _commit_hook_texts(
+        path.read_bytes(),
+        cleanup=cleanup,
+        comment_prefix=comment_prefix,
+        editor_used=editor_used,
+        verbose=verbose,
+    ):
+        check_public_text(text, "Commit message", local=local)
+
+
+def check_pr(title: str, body: str | None, *, local: bool = False) -> None:
+    """Validate a PR title and check both title and description."""
+    validate_pr_title(title)
+    if body is not None and not isinstance(body, str):
+        raise ValueError("Invalid PR description.")
+    check_public_text(title, "PR title", local=local)
+    check_public_text(body or "", "PR description", local=local)
+
+
+def check_review(body_file: Path | None, comments_file: Path | None) -> None:
+    """Check an outgoing review body file and/or inline comments JSON file."""
+    if body_file is not None:
+        check_public_text(
+            body_file.read_text(encoding="utf-8"), "Review body", local=True
+        )
+    if comments_file is not None:
+        comments = json.loads(comments_file.read_text(encoding="utf-8"))
+        if not isinstance(comments, list) or (not comments and body_file is None):
+            raise ValueError("Expected a list of outgoing review comments.")
+        for index, comment in enumerate(comments, 1):
+            if not isinstance(comment, dict) or not isinstance(
+                comment.get("body"), str
+            ):
+                raise ValueError(f"Inline comment {index}: invalid body.")
+            check_public_text(comment["body"], f"Inline comment {index}", local=True)
+
+
+class _SafeArgumentParser(argparse.ArgumentParser):
+    def fail(self, message: str) -> NoReturn:
+        self.exit(2, f"{self.prog}: error: {message}\n")
+
+    def error(self, message: str) -> NoReturn:
+        trusted_flag = ""
+        if message.startswith("argument ") and ": " in message:
+            candidate = message[len("argument ") : message.index(": ")]
+            if candidate in self._option_string_actions:
+                trusted_flag = candidate
+        if "unrecognized arguments:" in message:
+            safe = (
+                "Unrecognized or extra arguments. Quote flag values and check --help."
+            )
+        elif "not allowed with argument" in message:
+            safe = "Conflicting input options. Choose only one input source."
+        elif "expected one argument" in message:
+            safe = (
+                f"argument {trusted_flag}: expected one argument."
+                if trusted_flag
+                else "Missing required argument value. Check --help."
+            )
+        elif "ignored explicit argument" in message:
+            safe = (
+                f"Boolean option {trusted_flag} does not take a value."
+                if trusted_flag
+                else "Boolean option does not take a value."
+            )
+        else:
+            safe = "Invalid command-line arguments. Check --help."
+        self.fail(safe)
+
+
+class _StoreOnceAction(argparse.Action):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            flag = option_string or self.dest
+            if isinstance(parser, _SafeArgumentParser):
+                parser.fail(f"{flag} may only be specified once.")
+            parser.error(f"{flag} may only be specified once.")
+        setattr(namespace, self.dest, values)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Check outgoing messages only. Never walk repository files or read diffs."""
+    parser = _SafeArgumentParser(description=main.__doc__, allow_abbrev=False)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--commit",
+        action=_StoreOnceAction,
+        help="Check one complete commit message (HEAD or full SHA)",
+    )
+    source.add_argument(
+        "--commit-file",
+        action=_StoreOnceAction,
+        type=Path,
+        help="Check a raw commit message file verbatim without stripping comments",
+    )
+    source.add_argument(
+        "--commit-hook",
+        action=_StoreOnceAction,
+        type=Path,
+        help="Check a Git commit-msg hook file using Git cleanup and comment settings",
+    )
+    source.add_argument(
+        "--event",
+        action=_StoreOnceAction,
+        type=Path,
+        help="GitHub pull_request event JSON",
+    )
+    source.add_argument(
+        "--title",
+        action=_StoreOnceAction,
+        help="PR draft title",
+    )
+    source.add_argument(
+        "--review-file",
+        action=_StoreOnceAction,
+        type=Path,
+        help="Review body to publish",
+    )
+    parser.add_argument(
+        "--comments-file",
+        action=_StoreOnceAction,
+        type=Path,
+        help="Outgoing review comments as a JSON array of objects with a body",
+    )
+    parser.add_argument(
+        "--body-file",
+        action=_StoreOnceAction,
+        type=Path,
+        help="PR description to publish",
+    )
+    parser.add_argument(
+        "--base",
+        action=_StoreOnceAction,
+        help="Base full commit SHA when checking PR commits with --title and --body-file",
+    )
+    parser.add_argument(
+        "--head",
+        action=_StoreOnceAction,
+        help="Head full commit SHA when checking PR commits with --title and --body-file",
+    )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress the success message (useful for Git hooks)",
+    )
+    args = parser.parse_args(argv)
+    if (args.title is None) != (args.body_file is None):
+        parser.fail("Supply --title and --body-file together.")
+    if args.comments_file is not None and any(
+        value is not None
+        for value in (
+            args.commit,
+            args.commit_file,
+            args.commit_hook,
+            args.event,
+            args.title,
+        )
+    ):
+        parser.fail("--comments-file is only valid for a review.")
+    if (args.base is not None or args.head is not None) and (
+        args.title is None or args.base is None or args.head is None
+    ):
+        parser.fail("Supply --base and --head together with a PR draft.")
+    try:
+        if args.commit is not None:
+            if args.commit != "HEAD" and not SHA.fullmatch(args.commit):
+                parser.fail("--commit requires HEAD or a full commit ID.")
+            _check_messages("-1", args.commit, local=True)
+        elif args.commit_file is not None:
+            check_commit_file(args.commit_file, local=True)
+        elif args.commit_hook is not None:
+            check_commit_hook(args.commit_hook, local=True)
+        elif args.review_file is not None or args.comments_file is not None:
+            check_review(args.review_file, args.comments_file)
+        elif args.event is not None:
+            pr = json.loads(args.event.read_text(encoding="utf-8"))["pull_request"]
+            check_pr(pr["title"], pr["body"])
+            check_commits(pr["base"]["sha"], pr["head"]["sha"], local=False)
+        elif args.title is not None:
+            check_pr(args.title, args.body_file.read_text(encoding="utf-8"), local=True)
+            if args.base is not None:
+                check_commits(args.base, args.head, local=True)
+        else:
+            parser.fail("Select a commit, PR draft, pull_request event, or review.")
+    except (KeyError, TypeError, OSError, UnicodeError, json.JSONDecodeError):
+        print("Cannot read input. Check the files and event fields.", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError:
+        print(
+            "Cannot inspect commits. Check the IDs and available history.",
+            file=sys.stderr,
+        )
+        return 1
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    if not args.quiet:
+        print("Public text checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
