@@ -12,6 +12,7 @@ body:
         - gitea-merge
         - gitea-release
         - organize-workspace
+        - credentials
         - public-text
         - New skill or CLI tool
         - Packaging, CI, or documentation

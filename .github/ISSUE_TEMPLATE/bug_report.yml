@@ -17,6 +17,7 @@ body:
         - gitea-merge
         - gitea-release
         - organize-workspace
+        - credentials
         - public-text
         - Packaging, CI, or documentation
     validations:

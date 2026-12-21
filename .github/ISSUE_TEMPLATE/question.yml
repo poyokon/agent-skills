@@ -12,6 +12,7 @@ body:
         - gitea-merge
         - gitea-release
         - organize-workspace
+        - credentials
         - public-text
         - Installation or updates
     validations:
