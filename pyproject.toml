@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-skills"
-version = "0.0.0"
+version = "1.0.0"
 description = "Deterministic, stdlib-only Agent Skills and CLI tools for Gitea workflows and public text checks."
 readme = "README.md"
 license = "MIT"
