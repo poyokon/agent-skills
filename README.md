@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Six Agent Skills for workspace organization, policy-gated credential metadata queries and login maintenance, public text checks, and Gitea workflows. The four script-backed skills share their implementation with the standard-library Python CLI.
+Six Agent Skills for workspace organization, credential discovery and management, public text checks, and Gitea workflows. The four script-backed skills share their implementation with the standard-library Python CLI.
 
 [简体中文](README.zh-CN.md)
 
@@ -12,7 +12,7 @@ Six Agent Skills for workspace organization, policy-gated credential metadata qu
 | Skill | Purpose | Script in the skill | Python CLI source |
 | --- | --- | --- | --- |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | Organize development and operations projects, place task records and guides, and verify moves | Instructions only | — |
-| [credentials](skills/credentials/SKILL.md) | Query credential metadata and permissions, and maintain authorized login items through a configured credentials MCP | Instructions only | — |
+| [credentials](skills/credentials/SKILL.md) | Discover authorized collections by project or purpose, search public labels, and import approved logins with duplicate checks and readback through the credentials MCP | Instructions only | — |
 | [gitea-review](skills/gitea-review/SKILL.md) | Review or re-review a PR. Submit and verify by default unless the user requests a read-only or internal review. | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | Check gates and merge an ordinary PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |

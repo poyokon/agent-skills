@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-提供 6 个 Agent Skill，覆盖工作区整理、凭据查询与受控维护、公开文本检查和 Gitea 工作流。4 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
+提供 6 个 Agent Skill，覆盖工作区整理、凭据查找与管理、公开文本检查和 Gitea 工作流。4 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
 
 [English](README.md)
 
@@ -12,7 +12,7 @@
 | Skill | 用途 | Skill 内的脚本 | Python CLI 源码 |
 | --- | --- | --- | --- |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | 规划开发与运维目录、判断任务记录和手册的归属、验收迁移 | 仅含指引 | — |
-| [credentials](skills/credentials/SKILL.md) | 通过已提供的 credentials MCP 查询指定组织集合的凭据元数据与权限，并在明确授权下维护登录条目 | 仅含指引 | — |
+| [credentials](skills/credentials/SKILL.md) | 通过 credentials MCP 按项目或用途选择授权集合，跨集合搜索公开标题，从已授权来源查重、导入登录并回读 | 仅含指引 | — |
 | [gitea-review](skills/gitea-review/SKILL.md) | 评审或复审 PR，默认提交正式评审并回读验证。明确要求只读或内部评审时不提交。 | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | 校验门禁并合并普通 PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | 通过 Release Please 发布并核验版本 | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
