@@ -14,6 +14,7 @@ body:
         - organize-workspace
         - credentials
         - public-text
+        - frontend-design
         - New skill or CLI tool
         - Packaging, CI, or documentation
     validations:

@@ -19,6 +19,7 @@ body:
         - organize-workspace
         - credentials
         - public-text
+        - frontend-design
         - Packaging, CI, or documentation
     validations:
       required: true

@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = ROOT / "src"
 PKG_ROOT = SRC_ROOT / "agent_skills"
 GITEA_CLI_MODULES = ("merge.py", "release.py", "review.py")
-CLI_MODULES = (*GITEA_CLI_MODULES, "public_text.py")
+CLI_MODULES = (*GITEA_CLI_MODULES, "public_text.py", "frontend_design.py")
 SKILL_ENTRYPOINTS = {
+    "frontend-design": "frontend_design.py",
     "gitea-merge": "merge.py",
     "gitea-release": "release.py",
     "gitea-review": "review.py",
@@ -35,6 +36,7 @@ class PackageLayoutTests(unittest.TestCase):
         self.assertEqual(
             scripts,
             {
+                "frontend-design": "agent_skills.frontend_design:main",
                 "gitea-merge": "agent_skills.merge:main",
                 "gitea-release": "agent_skills.release:main",
                 "gitea-review": "agent_skills.review:main",
@@ -222,6 +224,100 @@ class PackageLayoutTests(unittest.TestCase):
             )
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("Commit message, line 3", failed.stderr)
+
+    def test_frontend_design_skill_runs_independently_after_copy(self) -> None:
+        skill = SKILLS / "frontend-design"
+        module = "frontend_design.py"
+        doc = (skill / "SKILL.md").read_text(encoding="utf-8")
+        paths = re.findall(r"scripts/[\w.-]+\.py", doc)
+        self.assertEqual(set(paths), {f"scripts/{module}"})
+        scripts_dir = skill / "scripts"
+        self.assertEqual([p.name for p in scripts_dir.iterdir()], [module])
+        link = scripts_dir / module
+        self.assertFalse(link.readlink().is_absolute())
+        self.assertEqual(link.resolve(strict=True), PKG_ROOT / module)
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = shutil.copytree(skill, Path(tmp) / skill.name)
+            script = installed / "scripts" / module
+            self.assertTrue(os.access(script, os.X_OK))
+            options: set[str] = set()
+            for command in ("", "init", "compile", "validate"):
+                result = subprocess.run(
+                    [sys.executable, "-IS", str(script), *command.split(), "--help"],
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(module, result.stdout)
+                options.update(re.findall(r"--[a-z][a-z0-9-]+", result.stdout))
+            self.assertLessEqual(set(re.findall(r"--[a-z][a-z0-9-]+", doc)), options)
+
+            workspace = Path(tmp) / "sample-app"
+            workspace.mkdir()
+            init_run = subprocess.run(
+                [
+                    sys.executable,
+                    "-IS",
+                    str(script),
+                    "init",
+                    "--dir",
+                    str(workspace),
+                    "--project",
+                    "sample-app",
+                    "--platform",
+                    "web-modern",
+                    "--stack",
+                    "web-css",
+                ],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(init_run.returncode, 0, init_run.stdout + init_run.stderr)
+
+            compile_run = subprocess.run(
+                [
+                    sys.executable,
+                    "-IS",
+                    str(script),
+                    "compile",
+                    "--dir",
+                    str(workspace),
+                    "--components",
+                    "button,modal",
+                    "--stage",
+                    "gate2",
+                    "--write",
+                ],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                compile_run.returncode, 0, compile_run.stdout + compile_run.stderr
+            )
+
+            validate_run = subprocess.run(
+                [
+                    sys.executable,
+                    "-IS",
+                    str(script),
+                    "validate",
+                    "--dir",
+                    str(workspace),
+                ],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                validate_run.returncode, 0, validate_run.stdout + validate_run.stderr
+            )
 
     def test_readmes_link_to_current_skill_entrypoints(self) -> None:
         for filename in ("README.md", "README.zh-CN.md"):

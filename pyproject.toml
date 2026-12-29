@@ -15,6 +15,7 @@ dependencies = []
 dev = ["ruff==0.17.6"]
 
 [project.scripts]
+frontend-design = "agent_skills.frontend_design:main"
 gitea-merge = "agent_skills.merge:main"
 gitea-release = "agent_skills.release:main"
 gitea-review = "agent_skills.review:main"
