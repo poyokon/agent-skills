@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-提供 6 个 Agent Skill，覆盖工作区整理、凭据查找与管理、公开文本检查和 Gitea 工作流。4 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
+提供 7 个 Agent Skill，覆盖工作区整理、凭据查找与管理、前端设计契约与门禁、公开文本检查和 Gitea 工作流。5 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
 
 [English](README.md)
 
@@ -17,6 +17,7 @@
 | [gitea-merge](skills/gitea-merge/SKILL.md) | 校验门禁并合并普通 PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | 通过 Release Please 发布并核验版本 | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
 | [public-text](skills/public-text/SKILL.md) | 发布前检查提交说明、PR 草稿、事件与评审正文，拦截内部归因、本机路径、内网地址及可选本地词表 | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
+| [frontend-design](skills/frontend-design/SKILL.md) | 初始化、编译与校验跨模型 `.design/` 三文件设计契约、三道防返工门禁及错题闭环，适配 Web、移动端、桌面与宿主插件 | [scripts/frontend_design.py](skills/frontend-design/scripts/frontend_design.py) | [frontend_design.py](src/agent_skills/frontend_design.py) |
 
 ### 单独安装一个 Skill
 
@@ -38,7 +39,7 @@ PY
 
 ## 安装 Python CLI
 
-Python 包提供 `gitea-review`、`gitea-merge`、`gitea-release` 和 `public-text` 四个命令行入口。Skill 需单独安装。
+Python 包提供 `gitea-review`、`gitea-merge`、`gitea-release`、`public-text` 和 `frontend-design` 五个命令行入口。Skill 需单独安装。
 
 ```bash
 uv tool install .
@@ -53,6 +54,7 @@ src/agent_skills/review.py --help
 src/agent_skills/merge.py --repo /path/to/checkout --pr 123 --dry-run
 src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 src/agent_skills/public_text.py --help
+src/agent_skills/frontend_design.py --help
 ```
 
 ## 命令行工具
@@ -61,6 +63,7 @@ src/agent_skills/public_text.py --help
 - `gitea-merge`（`src/agent_skills/merge.py`）校验 CI 和评审门禁、选择合并策略并校验 squash 标题。合并后默认清理特性分支，传入 `--keep-branch` 可保留。
 - `gitea-release`（`src/agent_skills/release.py`）：Release Please PR 校验、合并及发布工作流/Tag/Gitea Release 核验。
 - `public-text`（`src/agent_skills/public_text.py`）检查待发布的提交说明、Git `commit-msg` 钩子文件、PR 草稿、GitHub `pull_request` 事件与正式评审正文，报错不回显被拦内容。
+- `frontend-design`（`src/agent_skills/frontend_design.py`）初始化 `.design/{design.lock.json,tokens.json,DESIGN_CONTRACT.md}` 三文件设计契约，按组件与门禁阶段确定性编译 ≤ 120 行的紧凑契约（含 Top-5 错题），并校验契约完整性。
 
 ## Gitea Skill 和命令行工具的环境要求
 

@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Six Agent Skills for workspace organization, credential discovery and management, public text checks, and Gitea workflows. The four script-backed skills share their implementation with the standard-library Python CLI.
+Seven Agent Skills for workspace organization, credential discovery and management, frontend design contracts and gates, public text checks, and Gitea workflows. The five script-backed skills share their implementation with the standard-library Python CLI.
 
 [简体中文](README.zh-CN.md)
 
@@ -17,6 +17,7 @@ Six Agent Skills for workspace organization, credential discovery and management
 | [gitea-merge](skills/gitea-merge/SKILL.md) | Check gates and merge an ordinary PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
 | [public-text](skills/public-text/SKILL.md) | Check outgoing commit messages, PR drafts, events, and reviews for internal attribution, local paths, private IPs, and optional local terms | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
+| [frontend-design](skills/frontend-design/SKILL.md) | Initialize, compile, and validate cross-model `.design/` contracts, anti-rework gates (Gate 1/2/3), and seed anti-patterns across Web, mobile, desktop, and host plugins | [scripts/frontend_design.py](skills/frontend-design/scripts/frontend_design.py) | [frontend_design.py](src/agent_skills/frontend_design.py) |
 
 ### Install one skill
 
@@ -38,7 +39,7 @@ In the instructions, `<skill-dir>` is the selected skill's directory. For exampl
 
 ## Install the Python CLI
 
-The Python package installs the commands `gitea-review`, `gitea-merge`, `gitea-release`, and `public-text`. Skill installation is separate.
+The Python package installs the commands `gitea-review`, `gitea-merge`, `gitea-release`, `public-text`, and `frontend-design`. Skill installation is separate.
 
 ```bash
 uv tool install .
@@ -53,6 +54,7 @@ src/agent_skills/review.py --help
 src/agent_skills/merge.py --repo /path/to/checkout --pr 123 --dry-run
 src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
 src/agent_skills/public_text.py --help
+src/agent_skills/frontend_design.py --help
 ```
 
 ## CLI tools
@@ -61,6 +63,7 @@ src/agent_skills/public_text.py --help
 - `gitea-merge` (`src/agent_skills/merge.py`) checks the merge gates, chooses a strategy and validates squash titles. It cleans up the merged feature branch by default. Use `--keep-branch` to preserve it.
 - `gitea-release` (`src/agent_skills/release.py`): Release Please PR validation, merge, and workflow/tag/Gitea Release verification.
 - `public-text` (`src/agent_skills/public_text.py`) checks outgoing commit messages, commit-msg hook files, PR drafts, GitHub `pull_request` events, and formal review text without echoing rejected content.
+- `frontend-design` (`src/agent_skills/frontend_design.py`) initializes `.design/{design.lock.json,tokens.json,DESIGN_CONTRACT.md}` baselines, deterministically compiles compact contracts (≤ 120 lines) with component-sliced Top-5 anti-patterns, and validates contract integrity.
 
 ## Requirements for Gitea skills and commands
 
