@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Seven Agent Skills for workspace organization, credential discovery and management, frontend design contracts and gates, public text checks, and Gitea workflows. The five script-backed skills share their implementation with the standard-library Python CLI.
+Ten Agent Skills for engineering decisions, project goals, empirical research, workspace organization, credential discovery and management, frontend design contracts and gates, public text checks, and Gitea workflows. The five script-backed skills share their implementation with the standard-library Python CLI.
 
 [简体中文](README.zh-CN.md)
 
@@ -11,6 +11,9 @@ Seven Agent Skills for workspace organization, credential discovery and manageme
 
 | Skill | Purpose | Script in the skill | Python CLI source |
 | --- | --- | --- | --- |
+| [design-principles](skills/design-principles/SKILL.md) | Decide module ownership, dependencies, retry safety, and compatibility tradeoffs | Instructions and template | — |
+| [project-goals](skills/project-goals/SKILL.md) | Prioritize user outcomes and define subsystem success and stopping conditions | Instructions and template | — |
+| [empirical-research](skills/empirical-research/SKILL.md) | Use controls and contrary evidence to evaluate proposals and measurements | Instructions and reference | — |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | Organize development and operations projects, place task records and guides, and verify moves | Instructions only | — |
 | [credentials](skills/credentials/SKILL.md) | Discover authorized collections by project or purpose, search public labels, and import approved logins with duplicate checks and readback through the credentials MCP | Instructions only | — |
 | [gitea-review](skills/gitea-review/SKILL.md) | Review or re-review a PR. Submit and verify by default unless the user requests a read-only or internal review. | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
@@ -18,6 +21,8 @@ Seven Agent Skills for workspace organization, credential discovery and manageme
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
 | [public-text](skills/public-text/SKILL.md) | Check outgoing commit messages, PR drafts, events, and reviews for internal attribution, local paths, private IPs, and optional local terms | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
 | [frontend-design](skills/frontend-design/SKILL.md) | Initialize, compile, and validate cross-model `.design/` contracts, anti-rework gates (Gate 1/2/3), and seed anti-patterns across Web, mobile, desktop, and host plugins | [scripts/frontend_design.py](skills/frontend-design/scripts/frontend_design.py) | [frontend_design.py](src/agent_skills/frontend_design.py) |
+
+Use the engineering skills independently. Choose `project-goals` for unclear outcomes, `design-principles` for design tradeoffs, or `empirical-research` when an assumption needs testing. Routine edits can follow the existing project workflow.
 
 ### Install one skill
 

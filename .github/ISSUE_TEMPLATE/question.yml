@@ -14,6 +14,9 @@ body:
         - organize-workspace
         - credentials
         - public-text
+        - design-principles
+        - project-goals
+        - empirical-research
         - frontend-design
         - Installation or updates
     validations:

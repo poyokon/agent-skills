@@ -19,6 +19,9 @@ body:
         - organize-workspace
         - credentials
         - public-text
+        - design-principles
+        - project-goals
+        - empirical-research
         - frontend-design
         - Packaging, CI, or documentation
     validations:
