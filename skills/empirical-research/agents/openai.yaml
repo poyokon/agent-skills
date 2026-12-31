@@ -1,0 +1,4 @@
+interface:
+  display_name: "实证研究与反证"
+  short_description: "核实问题与替代解释，比较更简单的方案，明确证据范围和复查条件"
+  default_prompt: "使用 $empirical-research 核实问题，比较维持现状和更简单的方案，说明证据支持什么决定、何时需要重查。"

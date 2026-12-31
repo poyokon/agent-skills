@@ -3,7 +3,7 @@
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-提供 7 个 Agent Skill，覆盖工作区整理、凭据查找与管理、前端设计契约与门禁、公开文本检查和 Gitea 工作流。5 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
+提供 10 个 Agent Skill，覆盖工程设计取舍、项目目标、实证研究、工作区整理、凭据查找与管理、前端设计契约与门禁、公开文本检查和 Gitea 工作流。5 个带脚本的 Skill 与命令行工具共用一套仅依赖 Python 标准库的实现。
 
 [English](README.md)
 
@@ -11,6 +11,9 @@
 
 | Skill | 用途 | Skill 内的脚本 | Python CLI 源码 |
 | --- | --- | --- | --- |
+| [design-principles](skills/design-principles/SKILL.md) | 判断职责、状态归属、依赖与兼容迁移，附模块模板和岗位分工 | 指引和模板 | — |
+| [project-goals](skills/project-goals/SKILL.md) | 从用户结果确定优先级、子系统成功标准和停止条件 | 指引和模板 | — |
+| [empirical-research](skills/empirical-research/SKILL.md) | 用对照、反证和真实观察检验方案与指标 | 指引和参考 | — |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | 规划开发与运维目录、判断任务记录和手册的归属、验收迁移 | 仅含指引 | — |
 | [credentials](skills/credentials/SKILL.md) | 通过 credentials MCP 按项目或用途选择授权集合，跨集合搜索公开标题，从已授权来源查重、导入登录并回读 | 仅含指引 | — |
 | [gitea-review](skills/gitea-review/SKILL.md) | 评审或复审 PR，默认提交正式评审并回读验证。明确要求只读或内部评审时不提交。 | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
@@ -18,6 +21,8 @@
 | [gitea-release](skills/gitea-release/SKILL.md) | 通过 Release Please 发布并核验版本 | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
 | [public-text](skills/public-text/SKILL.md) | 发布前检查提交说明、PR 草稿、事件与评审正文，拦截内部归因、本机路径、内网地址及可选本地词表 | [scripts/public_text.py](skills/public-text/scripts/public_text.py) | [public_text.py](src/agent_skills/public_text.py) |
 | [frontend-design](skills/frontend-design/SKILL.md) | 初始化、编译与校验跨模型 `.design/` 三文件设计契约、三道防返工门禁及错题闭环，适配 Web、移动端、桌面与宿主插件 | [scripts/frontend_design.py](skills/frontend-design/scripts/frontend_design.py) | [frontend_design.py](src/agent_skills/frontend_design.py) |
+
+这三个工程技能可独立使用。目标或优先级不清时用 `project-goals`，设计有取舍时用 `design-principles`，判断需要证据时用 `empirical-research`。常规小改沿用项目现有流程。
 
 ### 单独安装一个 Skill
 
