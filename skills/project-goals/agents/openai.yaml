@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目目标与成功标准"
+  short_description: "将项目目标落实到使用路径、子系统成果、保护条件与停止条件"
+  default_prompt: "使用 $project-goals 对照已确认的目标，判断哪一步最妨碍用户完成任务，以及何时应停止迭代。"

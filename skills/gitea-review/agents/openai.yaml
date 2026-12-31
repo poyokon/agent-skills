@@ -1,4 +1,4 @@
 interface:
   display_name: "评审 Gitea PR"
-  short_description: "隔离审查 Gitea PR 的代码变更并提交和验证正式 Review"
-  default_prompt: "使用 $gitea-review 审查指定的 Gitea PR，并提交和验证正式 Review。"
+  short_description: "评审或复审 Gitea PR，默认提交正式评审并回读验证"
+  default_prompt: "使用 $gitea-review 评审指定的 Gitea PR，除非要求只读或内部评审，否则提交正式评审并回读验证。"

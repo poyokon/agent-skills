@@ -1,0 +1,4 @@
+interface:
+  display_name: "前端设计契约与门禁"
+  short_description: "建立跨模型统一前端设计契约、三道防返工门禁与可演进错题闭环，适配 Web、移动端、桌面与宿主插件"
+  default_prompt: "使用 $frontend-design 初始化、编译或校验项目的 .design 设计契约，并按 Tier S/M/L 与 Gate 1/2/3 执行跨模型一致的前端设计与验收。"

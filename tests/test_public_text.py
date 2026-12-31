@@ -1,21 +1,291 @@
-"""Exercise the outgoing text checker in a disposable Git repository."""
+"""Exercise the single-source public text policy and CLI across bilingual cases."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from unittest import mock
 
-CHECK = Path(__file__).resolve().parents[1] / "scripts/check_pr_text.py"
-FLAGGED = "Example\nsub-agent private-marker"
+ROOT = Path(__file__).resolve().parents[1]
 
 
-class PublicTextTests(unittest.TestCase):
-    def setUp(self):
+def load_public_text():
+    spec = importlib.util.spec_from_file_location(
+        "agent_skills_public_text_under_test",
+        ROOT / "src/agent_skills/public_text.py",
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("Unable to load src/agent_skills/public_text.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PUBLIC_TEXT = load_public_text()
+check_public_text = PUBLIC_TEXT.check_public_text
+validate_pr_title = PUBLIC_TEXT.validate_pr_title
+
+CHECK = ROOT / "scripts/check_pr_text.py"
+DIRECT_CLI = ROOT / "src/agent_skills/public_text.py"
+FLAGGED = "Example\nsub-agent review private-marker"
+
+
+class PublicTextPolicyTests(unittest.TestCase):
+    def test_titles_and_invisible_control_boundaries(self) -> None:
+        for title in (
+            "fix(sidebar): 统一项目行间距",
+            "chore(main): release 1.0.0",
+            "build(deps-dev): bump types",
+            "feat(api)!: change response",
+            "fix(next-prompt): 支持 codex-cli 预测后端",
+            "fix(live-speed): 调整「子代理执行中」等待状态文案",
+            "fix(live-speed): 修复由子代理调用引起的等待计时异常",
+            "fix(ui): ✨ 优化图标显示与 café 文本",
+            "docs(review): clarify static analysis and local machine setup",
+        ):
+            with self.subTest(title=title):
+                validate_pr_title(title)
+                check_public_text(title, "PR title")
+        for title in (
+            "No type",
+            "fix: ",
+            "fix(): missing scope",
+            "fix: \u200b",
+            "fix: \u200b\u200c ",
+            "fix: \ufeff",
+            "fix: \u200e",
+            "fix: \u200f",
+            "fix: \u202e\u200e ",
+            "fix: \ufe0f",
+            "fix: \u034f",
+            "fix: \u2800",
+            "fix: \u3164",
+            "fix: \u0301",
+            "fix: ok\u2028next",
+            "fix: ok\u2029next",
+            "fix: \x07",
+        ):
+            with self.subTest(title=title), self.assertRaises(ValueError):
+                validate_pr_title(title)
+
+    def test_rejects_bilingual_internal_review_attribution_paths_and_private_ips(
+        self,
+    ) -> None:
+        users_path = str(PurePosixPath("/", "Users", "example"))
+        volumes_path = str(PurePosixPath("/", "Volumes", "example"))
+        home_path = str(PurePosixPath("/", "home", "example"))
+        win_path = str(PureWindowsPath("C:/", "Users", "example"))
+        escaped_win_path = win_path.replace("\\", "\\\\")
+        for text in (
+            "主代理核验",
+            "主\u200b代理核验",
+            "主\u200e代理核验",
+            "主代理负责评审\uff0c子代理负责核验",
+            "主代理负责代码评审",
+            "由子代理进行代码审查",
+            "经主代理独立复审",
+            "由主代理完成了复审",
+            "子代理已完成复审",
+            "子代理\uff1a评审通过",
+            "经子代理评审确认",
+            "复审由子代理完成",
+            "子代理复审通过",
+            "静态评审",
+            "模型核验",
+            "双模型会审",
+            "由人工智能生成",
+            "由 AI 生成",
+            "本 PR 由 AI 自动生成",
+            "本次提交由模型生成",
+            "由 Claude Code 生成",
+            "由 GitHub Copilot 编写",
+            "由 ChatGPT 审查",
+            "本次评审由 AI 完成",
+            "sub-agent review",
+            "sub\u2011agent review",
+            "sub-agent handoff",
+            "Sub-agent code review",
+            "Sub-agent reviewed the PR",
+            "Sub-agent has reviewed this PR",
+            "Sub-agent performed the review",
+            "Sub-agents reviewed the patch",
+            "Review by a sub-agent",
+            "Review performed by Codex",
+            "Review performed by Claude",
+            "Review completed by Gemini",
+            "Review conducted by Claude",
+            "Review done by Gemini",
+            "Review performed by Claude[bot]",
+            "Review performed by Gemini[bot]",
+            "main agent review",
+            "primary agent verification",
+            "dual-model review",
+            "cross-model review",
+            "multi-model verification",
+            "static review",
+            "reviewer role",
+            "reviewer session",
+            "AI-generated",
+            "AI\u2013generated",
+            "AI-assisted",
+            "AI\u2011assisted",
+            "LLM-generated",
+            "reviewed by sub-agent",
+            "reviewed by the main agent",
+            "reviewed by an orchestrator",
+            "reviewed by a model",
+            "reviewed by Codex",
+            "Reviewed by: Codex",
+            "REVIEWED BY CLAUDE",
+            "verified with an LLM",
+            "written by AI",
+            "assisted by an LLM",
+            "created by AI",
+            "Commit message generated by AI",
+            "PR summary generated by ChatGPT",
+            "This PR was generated by a model.",
+            "This PR was generated by OpenAI Codex.",
+            "This patch was written by the model.",
+            "Generated by Claude",
+            "Generated with Claude Code",
+            "Generated with Claude-Code",
+            "Generated with Google Gemini",
+            "Generated by Gemini-CLI",
+            "Generated with [Claude Code](https://example.org)",
+            "Generated by __ChatGPT__",
+            "Generated by GitHub Copilot",
+            "generated by AI",
+            "Generated by A\ufe0fI",
+            "Reviewed-by: Codex",
+            "- Reviewed-by: Codex",
+            "Reviewed-by: sub-agent",
+            "Co-Authored-By: Claude <noreply@anthropic.com>",
+            "Co-Authored-By: Claude Code <noreply@anthropic.com>",
+            "Co-Authored-By: Gemini <noreply@google.com>",
+            "Co-Authored-By: Gemini CLI <bot@example.org>",
+            "Co-authored-by: ChatGPT <test@example.org>",
+            "Co-Authored-By: GitHub Copilot <copilot@github.com>",
+            "Co-Authored-By: AI Assistant <dev@example.org>",
+            users_path,
+            volumes_path,
+            home_path,
+            f"HOME={home_path}",
+            f"PATH={home_path}/bin:$PATH",
+            f"--prefix={home_path}/build",
+            f"**{home_path}/report**",
+            f"_{home_path}_",
+            f"__{home_path}__",
+            f"__{users_path}__",
+            f"__{volumes_path}__",
+            f"请打开{home_path}/report",
+            f"配置文件{home_path}/.config",
+            f"...{users_path}",
+            f"clang -I{users_path}/include",
+            f"-L{volumes_path}/lib",
+            f"file://127.0.0.1{users_path}/a",
+            f"/{home_path}/path",
+            f"输出为\u2026{users_path}/x",
+            f"https://example.org/guide\uff01{users_path}/x",
+            f"路径\uff1a{users_path}",
+            f"日志保存到{users_path}/report.txt",
+            f"输出目录为{home_path}/log",
+            f"导出到{volumes_path}/data",
+            "配置位于~/.config/app",
+            f"path:{volumes_path}",
+            f"|https://example.org/guide|{users_path}/report.txt|",
+            f"|https://example.org?tab=1|{users_path}/report.txt|",
+            f"|https://example.org#top|{users_path}/report.txt|",
+            f"|https://example.org/guide?tab=1#top|{users_path}/report.txt|",
+            f"参考 https://example.org/home/overview`{users_path}`",
+            f"https://example.org/home/overview\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1\uff1a{users_path}",
+            f"https://example.org/home/overview#top\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1#top\uff1a{users_path}",
+            f"https://example.org/home/overview?tab=1#top:{volumes_path}",
+            f"https://example.org/home/overview({users_path})",
+            f"https://example.org:8443\uff1a{users_path}",
+            "https://example.org/home?tab=1:~/.config",
+            f"https://example.org/home#top:{win_path}",
+            f"dir:{win_path}",
+            escaped_win_path,
+            f"file://{PurePosixPath('/', 'Users', 'example', 'work', 'app.ts')}",
+            f"file://localhost{PurePosixPath('/', 'Users', 'example', 'report.txt')}",
+            f"file://localhost{PurePosixPath('/', 'home', 'example')}",
+            "~/.config",
+            "cfg:~/.config",
+            win_path,
+            "10.1.2.3",
+            "172.16.1.1",
+            "172.31.255.255",
+            "192.168.0.1:8080",
+            "https://192.168.1.1/home/admin",
+            "…192.168.1.1",
+            "...10.0.0.1",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError) as error:
+                check_public_text(f"## Check\n{text} private-marker", "PR description")
+            self.assertIn("PR description, line 2", str(error.exception))
+            self.assertNotIn("private-marker", str(error.exception))
+
+    def test_allows_bilingual_product_terms_human_names_urls_and_boundaries(
+        self,
+    ) -> None:
+        for text in (
+            "回合输出文本前若存在工具调用、等待或子代理委派\uff0c累计用量不再单独归因到末尾短文本窗口。",
+            "界面状态文案「子代理执行中」与「子代理调用 3 次」显示正常。",
+            "由子代理执行时暂停测速\uff0c通过子代理调用更新计数\uff0c并保留主代理与子代理的会话树。",
+            "由子代理调用更新评审面板。",
+            "统计由模型生成的 token 数并显示由 AI 生成的摘要长度。",
+            "修复由子代理调用引起的等待计时异常。",
+            "支持 codex-cli、antigravity-cli 后端与 Codex、Claude、Gemini 会话日志解析。",
+            "Handle sub-agent delegation wait and recovery on the local machine.",
+            "Measure tokens generated by a model during tool waits.",
+            "Count tokens generated by an LLM and show tokens generated by the agent.",
+            "Count output generated by the model across streamed steps.",
+            "Run static analysis and standard code review before release.",
+            "Improve the AI assistant panel and Claude transcript parser.",
+            "Reviewed by Claude Martin and written by Claude Shannon.",
+            "Review performed by Claude Martin。",
+            "Reviewed by Claude-Jean Dupont and written by Claude Émile.",
+            "Reviewed by Claude O'Neil, Claude O\u2019Neil, Claude Łukasz, Claude MARTIN, and Claude van Damme.",
+            "Reviewed by Gemini-Jean Brown.",
+            "Co-Authored-By: Claudette Martin <dev@example.org>",
+            "Co-Authored-By: Claude Martin <claude@example.com>",
+            "Co-Authored-By: Claude-Jean Dupont <cj@example.com>",
+            "Co-Authored-By: Alice <alice@example.com>",
+            "Co-Authored-By: Alice <alice@startup.ai>",
+            "Co-Authored-By: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+            "参考 https://example.org/home/overview 与 https://example.org:8443/Users/guide?tab=1#top 文档。",
+            "支持 https://example.org/文档/home/index、https://example.org/a(b)/home/index、https://example.org/a(b/c)/home/index 与 https://[2001:db8::1]/home/index。",
+            "相对路径 目录/home/index.md、foo_bar/home/index.md、docs/home/index.md、docs/中文/home/index.md、docs/api/中文/home/index.md、../docs/中文/home/index.md 与 client/sidebar-view/view.tsx 检查通过。",
+            "172.15.1.1 172.32.1.1 192.0.2.1 1.192.168.1.1",
+        ):
+            with self.subTest(text=text):
+                check_public_text(text, "Review")
+
+    def test_trailer_line_number_preserves_preceding_blank_line(self) -> None:
+        text = "OK\n\nCo-Authored-By: Claude <bot@example.org>\nNext line"
+        with self.assertRaises(ValueError) as error:
+            check_public_text(text, "PR description")
+        self.assertIn("PR description, line 3", str(error.exception))
+
+    def test_long_chinese_text_scans_linearly(self) -> None:
+        check_public_text(
+            "这是用于验证线性扫描性能的常规中文说明。" * 4000, "PR description"
+        )
+        check_public_text("目录/home/index.md " * 2000, "PR description")
+        check_public_text("/" * 20000 + "ok", "PR description")
+
+
+class PublicTextCliTests(unittest.TestCase):
+    def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(
@@ -24,23 +294,23 @@ class PublicTextTests(unittest.TestCase):
             XDG_CONFIG_HOME=str(self.root / ".config"),
         )
 
-    def write(self, path, text):
+    def write(self, path: str, text: str) -> Path:
         target = self.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         return target
 
-    def git(self, *args):
+    def git(self, *args: str) -> str:
         return subprocess.check_output(
             ["git", *args], cwd=self.root, env=self.env, text=True
         ).strip()
 
-    def commit(self, message):
+    def commit(self, message: str) -> str:
         self.git("add", "--all")
         self.git("commit", "--allow-empty", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def history(self):
+    def history(self) -> tuple[str, str]:
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
@@ -56,11 +326,18 @@ class PublicTextTests(unittest.TestCase):
             self.write(name, FLAGGED)
         return base, self.commit("feat: add example files")
 
-    def check(self, *args, error=None):
+    def check(
+        self,
+        *args: object,
+        error: str | None = None,
+        cli: Path = CHECK,
+        env_override: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        run_env = self.env if env_override is None else {**self.env, **env_override}
         result = subprocess.run(
-            [sys.executable, "-B", str(CHECK), *args],
+            [sys.executable, "-B", str(cli), *(str(arg) for arg in args)],
             cwd=self.root,
-            env=self.env,
+            env=run_env,
             text=True,
             capture_output=True,
             timeout=10,
@@ -72,8 +349,9 @@ class PublicTextTests(unittest.TestCase):
         else:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
+        return result
 
-    def test_only_messages_are_scanned_even_when_files_change(self):
+    def test_only_messages_are_scanned_even_when_files_change(self) -> None:
         base, head = self.history()
         self.write("skills/example/SKILL.md", FLAGGED + "\nlocal change")
         self.write("untracked.md", FLAGGED)
@@ -91,16 +369,16 @@ class PublicTextTests(unittest.TestCase):
             head,
         )
 
-    def test_event_checks_edits_and_every_new_commit_but_no_metadata(self):
+    def test_event_checks_edits_and_every_new_commit_but_no_metadata(self) -> None:
         base, head = self.history()
-        pr = {
+        pr: dict[str, object] = {
             "title": "chore(main): release 1.0.0",
             "body": None,
             "base": {"sha": base},
-            "head": {"sha": head, "ref": "sub-agent"},
+            "head": {"sha": head, "ref": "sub-agent-review"},
         }
 
-        def event():
+        def event() -> Path:
             return self.write(
                 "event.json",
                 json.dumps(
@@ -112,14 +390,16 @@ class PublicTextTests(unittest.TestCase):
         pr["body"] = FLAGGED
         self.check("--event", event(), error="PR description, line 2")
         pr["body"] = "Updated."
-        pr["title"] = "feat: sub-agent private-marker"
+        pr["title"] = "feat: \u200b"
+        self.check("--event", event(), error="Conventional Commits")
+        pr["title"] = "feat: dual-model review private-marker"
         self.check("--event", event(), error="PR title, line 1")
         pr["title"] = "fix: 更新说明"
         first = self.commit("fix: update\n\n" + FLAGGED)
-        pr["head"]["sha"] = self.commit("fix: final")
+        pr["head"] = {"sha": self.commit("fix: final"), "ref": "sub-agent-review"}
         self.check("--event", event(), error=f"Commit {first[:12]}, line 4")
 
-    def test_explicit_publication_is_checked_regardless_of_filename(self):
+    def test_explicit_publication_is_checked_regardless_of_filename(self) -> None:
         for name in (
             "skills/example/SKILL.md",
             "src/public_text.py",
@@ -136,7 +416,7 @@ class PublicTextTests(unittest.TestCase):
                 )
                 self.check("--review-file", draft, error="Review body, line 2")
 
-    def test_only_outgoing_inline_bodies_are_checked(self):
+    def test_only_outgoing_inline_bodies_are_checked(self) -> None:
         review = self.write("review.md", "Changes verified.")
         items = [{"path": "tests/sub-agent.py", "diff_hunk": FLAGGED, "body": "OK"}]
         comments = self.write("comments.json", json.dumps(items))
@@ -147,15 +427,37 @@ class PublicTextTests(unittest.TestCase):
         self.write("comments.json", '[{"path": "tests/fixture.md"}]')
         self.check("--comments-file", comments, error="invalid body")
 
-    def test_private_terms_apply_to_local_drafts_only(self):
-        self.write(".config/git/public-text/terms.txt", "private-marker")
+    def test_private_terms_apply_to_local_drafts_only_and_ignore_comments(
+        self,
+    ) -> None:
+        base, head = self.history()
+        self.write(
+            ".config/git/public-text/terms.txt",
+            "\ufeff# personal terms\n\nprivate-marker\n",
+        )
         draft = self.write("draft.md", "PRIVATE-MARKER")
+        comment_only = self.write("comment.md", "Mention # personal terms cleanly.")
+        self.check("--title", "fix: align rows", "--body-file", comment_only)
         self.check(
             "--title", "fix: align rows", "--body-file", draft, error="private term"
         )
         self.check("--review-file", draft, error="private term")
+        event = self.write(
+            "event.json",
+            json.dumps(
+                {
+                    "pull_request": {
+                        "title": "fix: align rows",
+                        "body": "PRIVATE-MARKER",
+                        "base": {"sha": base},
+                        "head": {"sha": head},
+                    }
+                }
+            ),
+        )
+        self.check("--event", event)
 
-    def test_rejects_missing_mixed_or_invalid_inputs(self):
+    def test_rejects_missing_mixed_or_invalid_inputs(self) -> None:
         self.check(error="Select a commit")
         self.check("--commit", "--all", error="expected one argument")
         self.check("--commit", "HEAD", "--body-file", "draft.md", error="together")
@@ -174,4 +476,698 @@ class PublicTextTests(unittest.TestCase):
             "--base",
             "a" * 40,
             error="--base and --head",
+        )
+        self.check(
+            "--commit-file",
+            "msg.txt",
+            "--comments-file",
+            "comments.json",
+            error="only valid for a review",
+        )
+        self.check(
+            "--commit-file",
+            "msg.txt",
+            "--body-file",
+            "draft.md",
+            error="together",
+        )
+        self.check(
+            "--commit-hook",
+            "msg.txt",
+            "--comments-file",
+            "comments.json",
+            error="only valid for a review",
+        )
+
+    def test_cli_errors_redact_untrusted_arguments_and_reject_duplicates(self) -> None:
+        clean = self.write("clean.txt", "fix(ui): align rows\n")
+        flagged = self.write("flagged.txt", FLAGGED)
+        for cli in (DIRECT_CLI, CHECK):
+            with self.subTest(cli=cli.name):
+                res = self.check(
+                    "--title",
+                    "fix:",
+                    "192.168.1.2",
+                    "private-marker",
+                    "--body-file",
+                    clean,
+                    error="Unrecognized or extra arguments",
+                    cli=cli,
+                )
+                self.assertNotIn("192.168.1.2", res.stdout + res.stderr)
+                self.check(
+                    "--quiet=private-marker",
+                    error="Boolean option --quiet does not take a value",
+                    cli=cli,
+                )
+                self.check(
+                    "--private-marker",
+                    error="Unrecognized or extra arguments",
+                    cli=cli,
+                )
+                self.check(
+                    "--commit-file",
+                    flagged,
+                    "--commit-file",
+                    clean,
+                    error="--commit-file may only be specified once",
+                    cli=cli,
+                )
+                self.check(
+                    "--commit-hook",
+                    flagged,
+                    "--commit-hook",
+                    clean,
+                    error="--commit-hook may only be specified once",
+                    cli=cli,
+                )
+                self.check(
+                    "--title",
+                    "fix: private-marker",
+                    "--title",
+                    "fix: clean",
+                    "--body-file",
+                    clean,
+                    error="--title may only be specified once",
+                    cli=cli,
+                )
+                self.check(
+                    "--title",
+                    "fix: clean",
+                    "--body-file",
+                    flagged,
+                    "--body-file",
+                    clean,
+                    error="--body-file may only be specified once",
+                    cli=cli,
+                )
+                self.check(
+                    "--commit-file",
+                    clean,
+                    "--commit-hook",
+                    clean,
+                    error="Conflicting input options",
+                    cli=cli,
+                )
+                quiet_twice = self.check(
+                    "--quiet", "--quiet", "--commit-file", clean, cli=cli
+                )
+                self.assertEqual(quiet_twice.stdout, "")
+
+    def test_commit_file_mode_quiet_flag_and_direct_cli(self) -> None:
+        self.write(".config/git/public-text/terms.txt", "private-marker\n")
+        clean = self.write("clean.txt", "fix(ui): align rows\n")
+        flagged = self.write("flagged.txt", FLAGGED)
+        private_only = self.write("private.txt", "PRIVATE-MARKER\n")
+        bad_bytes = self.root / "bad.bin"
+        bad_bytes.write_bytes(b"\xff\xfe")
+
+        for cli in (DIRECT_CLI, CHECK):
+            with self.subTest(cli=cli.name):
+                passed = self.check("--commit-file", clean, cli=cli)
+                self.assertIn("Public text checks passed.", passed.stdout)
+                quiet = self.check("--quiet", "--commit-file", clean, cli=cli)
+                self.assertEqual(quiet.stdout, "")
+                self.check(
+                    "--quiet",
+                    "--commit-file",
+                    flagged,
+                    error="Commit message, line 2",
+                    cli=cli,
+                )
+                self.check("--commit-file", private_only, error="private term", cli=cli)
+                self.check(
+                    "--commit-file",
+                    self.root / "missing.txt",
+                    error="Cannot read input",
+                    cli=cli,
+                )
+                self.check(
+                    "--commit-file", self.root, error="Cannot read input", cli=cli
+                )
+                self.check(
+                    "--commit-file", bad_bytes, error="Cannot read input", cli=cli
+                )
+
+    def test_commit_hook_respects_cleanup_scissors_and_comment_config(self) -> None:
+        self.git("init", "-q")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        scissors = "# ------------------------ >8 ------------------------"
+
+        template_msg = self.write(
+            "template.txt",
+            "fix(ui): clean title\n\n# On branch 192.168.1.2\n# sub-agent review\n",
+        )
+        self.check("--commit-hook", template_msg, cli=DIRECT_CLI)
+        self.check(
+            "--commit-hook",
+            template_msg,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+            env_override={"GIT_EDITOR": ":"},
+        )
+        self.check(
+            "--commit-file",
+            template_msg,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+        )
+
+        non_verbose_scissors = self.write(
+            "non_verbose_scissors.txt",
+            f"fix(ui): clean title\n\n{scissors}\n192.168.1.2\n",
+        )
+        self.check(
+            "--commit-hook",
+            non_verbose_scissors,
+            error="Commit message, line 3",
+            cli=DIRECT_CLI,
+        )
+
+        verbose_bytes = self.root / "verbose.bin"
+        verbose_bytes.write_bytes(
+            (
+                "fix(ui): clean title\n\n"
+                "# On branch 192.168.1.2\n"
+                f"{scissors}\n"
+                "# Do not modify or remove the line above.\n"
+                "diff --git a/a b/a\n"
+                "+192.168.1.2 sub-agent review\n"
+            ).encode()
+            + b"\xff\xfe\n"
+        )
+        self.check(
+            "--commit-hook",
+            verbose_bytes,
+            error="Cannot read input",
+            cli=DIRECT_CLI,
+        )
+        pasted_patch = self.write(
+            "pasted_patch.txt",
+            (f"fix(ui): clean title\n\n{scissors}\ndiff --git a/x b/x\n+192.168.1.2\n"),
+        )
+        self.git("config", "commit.verbose", "false")
+        self.check(
+            "--commit-hook",
+            pasted_patch,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+        )
+        self.git("config", "commit.verbose", "true")
+        self.check("--commit-hook", verbose_bytes, cli=DIRECT_CLI)
+        self.git("config", "--unset", "commit.verbose")
+
+        verbose_clean_before = self.root / "verbose_clean_before.bin"
+        verbose_clean_before.write_bytes(
+            (
+                "fix(ui): clean title\n\n"
+                f"{scissors}\n"
+                "# Do not modify or remove the line above.\n"
+                "diff --git a/a b/a\n"
+                "+192.168.1.2 sub-agent review\n"
+            ).encode()
+            + b"\xff\xfe\n"
+        )
+
+        spliced = self.write("spliced.txt", "Reviewed\n# comment line\nby AI\n")
+        self.check(
+            "--commit-hook", spliced, error="Commit message, line 1", cli=DIRECT_CLI
+        )
+
+        u2028_line = self.write("u2028.txt", "note\u2028# 192.168.1.2\n")
+        self.check(
+            "--commit-hook", u2028_line, error="Commit message, line 1", cli=DIRECT_CLI
+        )
+        cr_line = self.root / "cr_only.bin"
+        cr_line.write_bytes(b"note\r# 192.168.1.2\n")
+        self.check(
+            "--commit-hook", cr_line, error="Commit message, line 1", cli=DIRECT_CLI
+        )
+        cr_scissors = self.root / "cr_scissors.bin"
+        cr_scissors.write_bytes(
+            b"note\r# ------------------------ >8 ------------------------\n"
+            b"diff --git a/a b/a\n192.168.1.2\n"
+        )
+        self.git("config", "commit.verbose", "true")
+        self.check(
+            "--commit-hook", cr_scissors, error="Commit message, line 3", cli=DIRECT_CLI
+        )
+        crlf_clean = self.root / "crlf_clean.bin"
+        crlf_clean.write_bytes(
+            b"fix: ok\r\n"
+            b"# On branch 192.168.1.2\r\n"
+            b"# ------------------------ >8 ------------------------\r\n"
+            b"# Do not modify\r\n"
+            b"diff --git a/a b/a\r\n"
+            b"+192.168.1.2\r\n"
+            b"\xff\xfe\r\n"
+        )
+        self.check("--commit-hook", crlf_clean, cli=DIRECT_CLI)
+        self.git("config", "--unset", "commit.verbose")
+
+        for mode in ("verbatim", "whitespace"):
+            self.git("config", "commit.cleanup", mode)
+            self.check(
+                "--commit-hook",
+                template_msg,
+                error="Commit message, line 4",
+                cli=DIRECT_CLI,
+            )
+            self.check(
+                "--commit-hook",
+                non_verbose_scissors,
+                error="Commit message, line 4",
+                cli=DIRECT_CLI,
+            )
+            self.check(
+                "--commit-hook",
+                pasted_patch,
+                error="Commit message, line 5",
+                cli=DIRECT_CLI,
+            )
+            self.git("config", "commit.verbose", "true")
+            self.check("--commit-hook", verbose_clean_before, cli=DIRECT_CLI)
+            self.check(
+                "--commit-hook",
+                verbose_clean_before,
+                error="Cannot read input",
+                cli=DIRECT_CLI,
+                env_override={"GIT_EDITOR": ":"},
+            )
+            self.git("config", "--unset", "commit.verbose")
+
+        self.git("config", "commit.cleanup", "scissors")
+        self.check(
+            "--commit-hook",
+            template_msg,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+        )
+        scissors_clean = self.root / "scissors_clean.bin"
+        scissors_clean.write_bytes(
+            (
+                "fix(ui): clean title\n\n"
+                "# heading kept before scissors\n"
+                f"{scissors}\n"
+                "192.168.1.2\n"
+            ).encode()
+            + b"\xff\xfe\n"
+        )
+        self.check("--commit-hook", scissors_clean, cli=DIRECT_CLI)
+        self.check(
+            "--commit-hook",
+            non_verbose_scissors,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+            env_override={"GIT_EDITOR": ":"},
+        )
+
+        self.git("config", "--unset", "commit.cleanup")
+        supports_comment_string = (
+            subprocess.run(
+                ["git", "-c", "core.commentString=;;", "stripspace", "-s"],
+                cwd=self.root,
+                env=self.env,
+                input=b";; x\n; y\n",
+                capture_output=True,
+                check=False,
+            ).stdout
+            == b"; y\n"
+        )
+        auto_clean = self.write(
+            "auto_clean.txt", "fix(ui): clean title\n\n# On branch main\n"
+        )
+        spliced_semi = self.write("spliced_semi.txt", "Reviewed\n; comment\nby AI\n")
+        auto_handwritten_scissors = self.write(
+            "auto_handwritten.txt",
+            "fix(ui): clean title\n\n"
+            "; ------------------------ >8 ------------------------\n"
+            "192.168.1.2\n",
+        )
+        auto_variants = [("core.commentChar", "auto"), ("core.commentChar", "AuTo")]
+        if supports_comment_string:
+            auto_variants.extend(
+                [("core.commentString", "auto"), ("core.commentString", "AuTo")]
+            )
+        for cfg_key, cfg_val in auto_variants:
+            with self.subTest(cfg_key=cfg_key, cfg_val=cfg_val):
+                self.git("config", "core.commentChar", ";")
+                self.git("config", cfg_key, cfg_val)
+                self.check("--commit-hook", auto_clean, cli=DIRECT_CLI)
+                self.check(
+                    "--commit-hook",
+                    template_msg,
+                    error="Commit message, line 4",
+                    cli=DIRECT_CLI,
+                )
+                self.check(
+                    "--commit-hook",
+                    spliced,
+                    error="Commit message, line 1",
+                    cli=DIRECT_CLI,
+                )
+                self.check(
+                    "--commit-hook",
+                    spliced_semi,
+                    error="Commit message, line 1",
+                    cli=DIRECT_CLI,
+                )
+                self.check(
+                    "--commit-hook",
+                    auto_handwritten_scissors,
+                    error="Commit message, line 4",
+                    cli=DIRECT_CLI,
+                )
+                subprocess.run(
+                    ["git", "config", "--unset-all", "core.commentChar"],
+                    cwd=self.root,
+                    env=self.env,
+                    check=False,
+                )
+                subprocess.run(
+                    ["git", "config", "--unset-all", "core.commentString"],
+                    cwd=self.root,
+                    env=self.env,
+                    check=False,
+                )
+
+        self.git("config", "commit.verbose", "true")
+        self.git("config", "core.commentString", "//")
+        self.git("config", "core.commentChar", ";")
+        semi_msg = self.root / "semi.bin"
+        semi_msg.write_bytes(
+            b"fix(ui): clean title\n\n"
+            b"; On branch 192.168.1.2\n"
+            b"; ------------------------ >8 ------------------------\n"
+            b"; Do not modify\n"
+            b"diff --git a/a b/a\n"
+            b"+192.168.1.2\n"
+            b"\xff\xfe\n"
+        )
+        slash_only = self.write("slash_only.txt", "fix(ui): clean\n\n// 192.168.1.2\n")
+        self.check("--commit-hook", semi_msg, cli=DIRECT_CLI)
+        self.check(
+            "--commit-hook",
+            slash_only,
+            error="Commit message, line 3",
+            cli=DIRECT_CLI,
+        )
+        self.check(
+            "--commit-hook",
+            template_msg,
+            error="Commit message, line 4",
+            cli=DIRECT_CLI,
+        )
+
+        global_cfg = self.write(
+            "global.gitconfig",
+            '[core]\n  commentString = "// "\n',
+        )
+        self.git("config", "--unset", "core.commentString")
+        self.check(
+            "--commit-hook",
+            slash_only,
+            error="Commit message, line 3",
+            cli=DIRECT_CLI,
+            env_override={"GIT_CONFIG_GLOBAL": str(global_cfg)},
+        )
+
+        self.git("config", "--unset", "core.commentChar")
+        self.git("config", "core.commentString", "// ")
+        slash_msg = self.root / "slash.bin"
+        slash_msg.write_bytes(
+            b"fix(ui): clean title\n\n"
+            b"// \n"
+            b"// On branch 192.168.1.2\n"
+            b"//  ------------------------ >8 ------------------------\n"
+            b"// Do not modify\n"
+            b"diff --git a/a b/a\n"
+            b"+192.168.1.2\n"
+            b"\xff\xfe\n"
+        )
+        bare_slash_between = self.write(
+            "bare_slash_between.txt", "Reviewed\n//\nby AI\n"
+        )
+        if supports_comment_string:
+            self.check("--commit-hook", slash_msg, cli=DIRECT_CLI)
+            self.check("--commit-hook", bare_slash_between, cli=DIRECT_CLI)
+            self.check(
+                "--commit-hook",
+                template_msg,
+                error="Commit message, line 4",
+                cli=DIRECT_CLI,
+            )
+        else:
+            self.check(
+                "--commit-hook",
+                slash_msg,
+                error="Cannot read input",
+                cli=DIRECT_CLI,
+            )
+        self.git("config", "--unset", "commit.verbose")
+
+    def test_commit_hook_fails_closed_when_git_config_or_probe_fails(self) -> None:
+        self.git("init", "-q")
+        msg = self.write("msg.txt", "fix: clean\n\n# 192.168.1.2\n")
+        self.check(
+            "--commit-hook",
+            msg,
+            error="Cannot read Git commit configuration.",
+            cli=DIRECT_CLI,
+            env_override={"PATH": ""},
+        )
+        bad_global = self.write("bad.gitconfig", "[core\n  broken = 1\n")
+        self.check(
+            "--commit-hook",
+            msg,
+            error="Cannot read Git commit configuration.",
+            cli=DIRECT_CLI,
+            env_override={"GIT_CONFIG_GLOBAL": str(bad_global)},
+        )
+        cfg_ok = subprocess.CompletedProcess(
+            args=["git"],
+            returncode=0,
+            stdout=b"core.commentchar\n;\x00",
+            stderr=b"",
+        )
+        probe_fail = subprocess.CompletedProcess(
+            args=["git"], returncode=128, stdout=b"", stderr=b"fatal"
+        )
+        with (
+            mock.patch.object(
+                PUBLIC_TEXT.subprocess,
+                "run",
+                side_effect=[cfg_ok, probe_fail],
+            ),
+            self.assertRaisesRegex(ValueError, "Cannot read Git commit configuration"),
+        ):
+            PUBLIC_TEXT.check_commit_hook(msg)
+        cfg_legacy = subprocess.CompletedProcess(
+            args=["git"],
+            returncode=0,
+            stdout=b"core.commentchar\n;\x00core.commentstring\nauto\x00",
+            stderr=b"",
+        )
+        legacy_probe = subprocess.CompletedProcess(
+            args=["git"], returncode=0, stdout=b"", stderr=b""
+        )
+        semi_probe = subprocess.CompletedProcess(
+            args=["git"], returncode=0, stdout=b"", stderr=b""
+        )
+        with mock.patch.object(
+            PUBLIC_TEXT.subprocess,
+            "run",
+            side_effect=[cfg_legacy, legacy_probe, semi_probe],
+        ):
+            self.assertEqual(
+                PUBLIC_TEXT._git_commit_hook_config(msg),
+                ("default", ";", False),
+            )
+
+    def test_git_commit_msg_hook_end_to_end_and_spaced_config_quoting(self) -> None:
+        self.git("init", "-q")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        hook = self.root / ".git" / "hooks" / "commit-msg"
+        hook.write_text(
+            f'#!/usr/bin/env sh\nexec "{sys.executable}" -B "{DIRECT_CLI}" --quiet --commit-hook "$1"\n',
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        self.write("a.txt", "fixture 192.168.1.2\n")
+        self.git("add", "a.txt")
+
+        blocked = subprocess.run(
+            ["git", "commit", "-m", f"fix: bad\n\n{FLAGGED}"],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("Commit message, line 4", blocked.stderr)
+        self.assertNotIn("private-marker", blocked.stdout + blocked.stderr)
+
+        blocked_hash_m = subprocess.run(
+            ["git", "commit", "-m", "fix: keep hash\n\n# 192.168.1.2"],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(blocked_hash_m.returncode, 0)
+        self.assertIn("Commit message, line 3", blocked_hash_m.stderr)
+
+        msg_file = self.write("from_file.txt", "fix: from file\n\n# 192.168.1.2\n")
+        blocked_hash_f = subprocess.run(
+            ["git", "commit", "-F", str(msg_file)],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(blocked_hash_f.returncode, 0)
+        self.assertIn("Commit message, line 3", blocked_hash_f.stderr)
+
+        self.git("config", "commit.cleanup", "scissors")
+        scissors_body = (
+            "fix: scissors non-editor\n\n"
+            "# ------------------------ >8 ------------------------\n"
+            "192.168.1.2\n"
+        )
+        blocked_scissors_m = subprocess.run(
+            ["git", "commit", "-m", scissors_body],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(blocked_scissors_m.returncode, 0)
+        self.assertIn("Commit message, line 4", blocked_scissors_m.stderr)
+        scissors_file = self.write("scissors_file.txt", scissors_body)
+        blocked_scissors_f = subprocess.run(
+            ["git", "commit", "-F", str(scissors_file)],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(blocked_scissors_f.returncode, 0)
+        self.assertIn("Commit message, line 4", blocked_scissors_f.stderr)
+        self.git("config", "--unset", "commit.cleanup")
+
+        editor = self.write(
+            "editor.py",
+            (
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "from pathlib import Path\n"
+                "target = Path(sys.argv[1])\n"
+                "target.write_text('fix: verbose clean\\n\\n' + target.read_text(encoding='utf-8'), encoding='utf-8')\n"
+            ),
+        )
+        editor.chmod(0o755)
+        verbose_env = {**self.env, "GIT_EDITOR": str(editor)}
+        self.git("config", "commit.verbose", "true")
+        for mode in ("default", "whitespace", "verbatim"):
+            self.git("config", "commit.cleanup", mode)
+            self.write("a.txt", f"fixture 192.168.1.2 {mode}\n")
+            self.git("add", "a.txt")
+            verbose_commit = subprocess.run(
+                ["git", "commit", "-v"],
+                cwd=self.root,
+                env=verbose_env,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(
+                verbose_commit.returncode,
+                0,
+                f"mode={mode}: {verbose_commit.stdout}{verbose_commit.stderr}",
+            )
+            recorded = self.git("log", "-1", "--format=%B")
+            self.assertNotIn("192.168.1.2", recorded)
+        self.git("config", "--unset", "commit.cleanup")
+        self.git("config", "--unset", "commit.verbose")
+
+        self.write("a.txt", "updated\n")
+        self.git("add", "a.txt")
+        patch_editor = self.write(
+            "patch_editor.py",
+            (
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "from pathlib import Path\n"
+                "target = Path(sys.argv[1])\n"
+                "target.write_text('fix: paste\\n\\n# ------------------------ >8 ------------------------\\ndiff --git a/x b/x\\n+192.168.1.2\\n' + target.read_text(encoding='utf-8'), encoding='utf-8')\n"
+            ),
+        )
+        patch_editor.chmod(0o755)
+        patch_commit = subprocess.run(
+            ["git", "commit"],
+            cwd=self.root,
+            env={**self.env, "GIT_EDITOR": str(patch_editor)},
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(patch_commit.returncode, 0)
+        self.assertIn("Commit message, line 4", patch_commit.stderr)
+
+        splice_editor = self.write(
+            "splice_editor.py",
+            (
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "from pathlib import Path\n"
+                "target = Path(sys.argv[1])\n"
+                "target.write_text('Reviewed\\n# ignore me\\nby AI\\n' + target.read_text(encoding='utf-8'), encoding='utf-8')\n"
+            ),
+        )
+        splice_editor.chmod(0o755)
+        splice_env = {**self.env, "GIT_EDITOR": str(splice_editor)}
+        splice_commit = subprocess.run(
+            ["git", "commit"],
+            cwd=self.root,
+            env=splice_env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(splice_commit.returncode, 0)
+        self.assertIn("Commit message, line 1", splice_commit.stderr)
+
+        self.git("config", "core.commentChar", "auto")
+        auto_splice_commit = subprocess.run(
+            ["git", "commit"],
+            cwd=self.root,
+            env=splice_env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(auto_splice_commit.returncode, 0)
+        self.assertIn("Commit message, line 1", auto_splice_commit.stderr)
+        self.git("config", "--unset", "core.commentChar")
+
+        spaced_script = "/opt/Agent Skills/public-text/scripts/public_text.py"
+        cfg = self.write(
+            "hook.gitconfig",
+            '[hook "public-text"]\n'
+            "  event = commit-msg\n"
+            f'  command = "\\"{spaced_script}\\" --quiet --commit-hook"\n',
+        )
+        parsed = self.git(
+            "config", "--file", str(cfg), "--get", "hook.public-text.command"
+        )
+        self.assertEqual(
+            shlex.split(parsed),
+            [spaced_script, "--quiet", "--commit-hook"],
         )

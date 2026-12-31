@@ -17,6 +17,12 @@ body:
         - gitea-merge
         - gitea-release
         - organize-workspace
+        - credentials
+        - public-text
+        - design-principles
+        - project-goals
+        - empirical-research
+        - frontend-design
         - Packaging, CI, or documentation
     validations:
       required: true

@@ -1,0 +1,4 @@
+interface:
+  display_name: "工程设计原则"
+  short_description: "在职责、状态归属和兼容迁移之间取舍，识别复杂度和恢复风险"
+  default_prompt: "使用 $design-principles 对照项目约束和更简单的方案，说明哪条原则改变了设计选择。"
