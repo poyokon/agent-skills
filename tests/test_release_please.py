@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import tomllib
@@ -15,6 +16,17 @@ SEMVER = re.compile(
     r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
+
+
+def load_workflow_checker():
+    spec = importlib.util.spec_from_file_location(
+        "check_workflows", ROOT / "scripts" / "check_workflows.py"
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("Unable to load scripts/check_workflows.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class ReleasePleaseConfigurationTests(unittest.TestCase):
@@ -50,10 +62,32 @@ class ReleasePleaseConfigurationTests(unittest.TestCase):
     def test_release_workflow_separates_draft_publish_and_pr_jobs(self) -> None:
         workflow = (WORKFLOWS_DIR / "release-please.yml").read_text(encoding="utf-8")
 
-        self.assertIn(
-            "googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7",
-            workflow,
+        checker = load_workflow_checker()
+        lines = [checker.strip_comment(line) for line in workflow.splitlines()]
+        jobs = checker.extract_block(lines, lines.index("jobs:"), 0)
+        action = "googleapis/release-please-action"
+        refs = []
+        for job_name in ("prepare", "release-pr"):
+            job_start = f"  {job_name}:"
+            self.assertIn(job_start, jobs)
+            job = checker.extract_block(jobs, jobs.index(job_start), 2)
+            self.assertIn("    steps:", job)
+            steps = checker.extract_block(job, job.index("    steps:"), 4)
+            uses = [
+                checker.unquote(match[1])
+                for line in steps
+                if (match := re.fullmatch(r"(?:      - |        )uses:\s*(.*)", line))
+            ]
+            release_refs = [ref for ref in uses if ref.partition("@")[0] == action]
+            self.assertEqual(len(release_refs), 1, job_name)
+            self.assertIsNotNone(
+                checker.PINNED_ACTION.fullmatch(release_refs[0]), job_name
+            )
+            refs.append(release_refs[0].lower())
+        self.assertEqual(
+            refs[0], refs[1], "prepare and release-pr must use the same pin"
         )
+
         self.assertIn("actions/create-github-app-token@", workflow)
         self.assertIn("skip-github-pull-request: true", workflow)
         self.assertIn("skip-github-release: true", workflow)
