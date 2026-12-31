@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub App Review"
+  short_description: "Inspect and review GitHub PRs with a personal App"
+  default_prompt: "Use $github-app-review to review the specified GitHub PR against its current head and verify the submitted review."

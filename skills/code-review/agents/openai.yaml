@@ -1,0 +1,4 @@
+interface:
+  display_name: "代码评审与复审"
+  short_description: "追踪关联路径的缺陷，判断交付影响并增量核对原问题与修复回归"
+  default_prompt: "使用 $code-review 只读评审当前差异，列出有证据的关联缺陷，说明哪些应阻塞本次交付及理由。"

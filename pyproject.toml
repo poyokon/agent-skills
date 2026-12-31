@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-skills"
 version = "0.0.0"
-description = "Deterministic, stdlib-only Agent Skills and CLI tools for Gitea workflows and public text checks."
+description = "Poyokon engineering skills, cross-client installer, and standard-library CLI tools."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -15,14 +15,31 @@ dependencies = []
 dev = ["ruff==0.17.6"]
 
 [project.scripts]
+github-app-review = "agent_skills.gh_app_review:main"
+poyokon-install = "agent_skills.install:main"
 frontend-design = "agent_skills.frontend_design:main"
 gitea-merge = "agent_skills.merge:main"
 gitea-release = "agent_skills.release:main"
 gitea-review = "agent_skills.review:main"
 public-text = "agent_skills.public_text:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["agent_skills", "agent_skills._bundle"]
+package-dir = {agent_skills = "src/agent_skills", "agent_skills._bundle" = "."}
+include-package-data = false
+
+[tool.setuptools.package-data]
+"agent_skills._bundle" = [
+  ".codex-plugin/plugin.json",
+  ".claude-plugin/plugin.json",
+  "skills/*/SKILL.md",
+  "skills/*/agents/*.yaml",
+  "skills/*/references/*.md",
+  "skills/*/references/*.jsonl",
+  "skills/*/assets/*.md",
+  "skills/*/scripts/*.py",
+  "skills/*/scripts/agent_skills/*.py",
+]
 
 [tool.ruff]
 target-version = "py311"

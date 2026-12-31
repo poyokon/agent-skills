@@ -18,6 +18,12 @@ body:
         - project-goals
         - empirical-research
         - frontend-design
+        - development-workflow
+        - code-review
+        - github-app-review
+        - github-create-empty-repo
+        - github-harden-existing-repo
+        - poyokon-install
         - Installation or updates
     validations:
       required: true

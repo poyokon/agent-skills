@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harden Existing GitHub Repository"
+  short_description: "Harden repositories with a solo-safe baseline"
+  default_prompt: "Use $github-harden-existing-repo to apply the solo-safe standard hardening profile to <owner>/<repository> on existing branch <branch> without modifying code."

@@ -1,0 +1,12 @@
+{
+  "name": "poyokon",
+  "version": "0.0.0",
+  "description": "Engineering skills for planning, implementation, code review, and repository workflows.",
+  "author": {
+    "name": "poyokon"
+  },
+  "homepage": "https://github.com/poyokon/agent-skills",
+  "repository": "https://github.com/poyokon/agent-skills",
+  "license": "MIT",
+  "skills": "./skills/"
+}
