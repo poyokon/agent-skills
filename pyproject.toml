@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["ruff==0.17.6"]
+dev = ["ruff==0.17.8"]
 
 [project.scripts]
 github-app-review = "agent_skills.gh_app_review:main"
