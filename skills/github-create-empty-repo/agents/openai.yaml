@@ -1,0 +1,4 @@
+interface:
+  display_name: "Create Empty GitHub Repository"
+  short_description: "Create zero-content GitHub repositories safely"
+  default_prompt: "Use $github-create-empty-repo to create an empty GitHub repository for <owner>/<repository> with <visibility> visibility and no Git content."

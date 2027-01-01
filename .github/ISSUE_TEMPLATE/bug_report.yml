@@ -23,6 +23,12 @@ body:
         - project-goals
         - empirical-research
         - frontend-design
+        - development-workflow
+        - code-review
+        - github-app-review
+        - github-create-empty-repo
+        - github-harden-existing-repo
+        - poyokon-install
         - Packaging, CI, or documentation
     validations:
       required: true

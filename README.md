@@ -1,9 +1,9 @@
-# Agent Skills
+# poyokon · Agent Skills
 
 [![Test](https://github.com/poyokon/agent-skills/actions/workflows/test.yml/badge.svg)](https://github.com/poyokon/agent-skills/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Ten Agent Skills for engineering decisions, project goals, empirical research, workspace organization, credential discovery and management, frontend design contracts and gates, public text checks, and Gitea workflows. The five script-backed skills share their implementation with the standard-library Python CLI.
+The poyokon plugin bundles 15 engineering skills for Codex, Claude Code, and Antigravity. Six skills share their scripts with the Python CLI. The installer and scripts use only the Python standard library.
 
 [简体中文](README.zh-CN.md)
 
@@ -16,6 +16,11 @@ Ten Agent Skills for engineering decisions, project goals, empirical research, w
 | [empirical-research](skills/empirical-research/SKILL.md) | Use controls and contrary evidence to evaluate proposals and measurements | Instructions and reference | — |
 | [organize-workspace](skills/organize-workspace/SKILL.md) | Organize development and operations projects, place task records and guides, and verify moves | Instructions only | — |
 | [credentials](skills/credentials/SKILL.md) | Discover authorized collections by project or purpose, search public labels, and import approved logins with duplicate checks and readback through the credentials MCP | Instructions only | — |
+| [development-workflow](skills/development-workflow/SKILL.md) | Scope changes, trace state transitions, and verify regressions | Instructions | — |
+| [code-review](skills/code-review/SKILL.md) | Review changes and recheck findings against evidence | Instructions | — |
+| [github-app-review](skills/github-app-review/SKILL.md) | Inspect GitHub PRs and submit verified reviews with a personal GitHub App | [scripts/gh_app_review.py](skills/github-app-review/scripts/gh_app_review.py) | [gh_app_review.py](src/agent_skills/gh_app_review.py) |
+| [github-create-empty-repo](skills/github-create-empty-repo/SKILL.md) | Create an empty GitHub repository without branches or commits | Instructions | — |
+| [github-harden-existing-repo](skills/github-harden-existing-repo/SKILL.md) | Configure rules, CI gates, and permissions for an existing GitHub branch | Instructions | — |
 | [gitea-review](skills/gitea-review/SKILL.md) | Review or re-review a PR. Submit and verify by default unless the user requests a read-only or internal review. | [scripts/review.py](skills/gitea-review/scripts/review.py) | [review.py](src/agent_skills/review.py) |
 | [gitea-merge](skills/gitea-merge/SKILL.md) | Check gates and merge an ordinary PR | [scripts/merge.py](skills/gitea-merge/scripts/merge.py) | [merge.py](src/agent_skills/merge.py) |
 | [gitea-release](skills/gitea-release/SKILL.md) | Merge a Release Please PR and verify the release | [scripts/release.py](skills/gitea-release/scripts/release.py) | [release.py](src/agent_skills/release.py) |
@@ -24,27 +29,34 @@ Ten Agent Skills for engineering decisions, project goals, empirical research, w
 
 Use the engineering skills independently. Choose `project-goals` for unclear outcomes, `design-principles` for design tradeoffs, or `empirical-research` when an assumption needs testing. Routine edits can follow the existing project workflow.
 
-### Install one skill
+## Install, sync, and uninstall
 
-Use a full Git checkout with symlinks enabled. Each script-backed skill links its entry script and any shared modules to [src/agent_skills](src/agent_skills). The example below **copies the linked files** so the skill can run independently of the checkout.
+Use Python 3.11+ with a complete checkout and symlinks enabled, or use `poyokon-install` from the Python package below. Try a disposable home first.
 
-Run it from the repository root. Adjust `name` and the destination for your agent. An existing destination stops the copy.
+| Target | Destination under `--home` | Example |
+| --- | --- | --- |
+| [Codex](.codex-plugin/plugin.json) · `codex` | `.codex/plugins/poyokon/` | `poyokon:code-review` |
+| [Claude Code](.claude-plugin/plugin.json) · `claude` | `.claude/plugins/poyokon/` | `poyokon:code-review` |
+| `antigravity` | `.gemini/config/skills/poyokon-<name>/` | `poyokon-code-review` |
 
 ```bash
-python3 - <<'PY'
-from pathlib import Path
-from shutil import copytree
-
-name = "gitea-review"
-copytree(Path("skills") / name, Path.home() / ".agents" / "skills" / name)
-PY
+demo_home="$(mktemp -d)"
+python3 src/agent_skills/install.py --home "$demo_home" --target all --dry-run
+python3 src/agent_skills/install.py --home "$demo_home" --target all
+python3 "$demo_home/.codex/plugins/poyokon/skills/github-app-review/scripts/gh_app_review.py" --help
+python3 src/agent_skills/install.py --home "$demo_home" --target all --clean-legacy --dry-run
+python3 src/agent_skills/install.py --home "$demo_home" --target all --uninstall
 ```
 
-In the instructions, `<skill-dir>` is the selected skill's directory. For example, run `"$HOME/.agents/skills/gitea-review/scripts/review.py" --help` to check the installation. `organize-workspace` and `credentials` only need their instructions and UI metadata.
+Omitting `--home` uses your home directory. The default `--target` is `all`. Run the installer again to sync selected copies, replacing local edits inside them. `--uninstall` removes only copies with a matching ownership marker. Unmanaged destinations and redirected paths block the operation. Preview changes with `--dry-run`.
+
+The installer resolves script links so each copy works independently of the checkout. Codex and Claude Code each get one plugin with original skill names. Load the generated directory through the client's local plugin flow. The installer leaves registration and enablement settings alone. Antigravity gets mapped names, invocation prompts, and cross-references. In skill instructions, `<skill-dir>` means the installed directory of one skill.
+
+For migration, switch all clients first. Inspect `--clean-legacy --dry-run` before removing `--dry-run`. Cleanup checks the shared `.agents/skills/` for the 15 bare names and the aliases `github-create-empty-repository` and `github-harden-existing-repository`. It preserves unrecognized or locally edited files, extra private files, and linked directories. Cleanup is independent of target selection. Uninstall cannot restore removed legacy copies.
 
 ## Install the Python CLI
 
-The Python package installs the commands `gitea-review`, `gitea-merge`, `gitea-release`, `public-text`, and `frontend-design`. Skill installation is separate.
+The package contains the plugin resources and the seven commands listed below. Run `poyokon-install` after package installation to create your selected copies.
 
 ```bash
 uv tool install .
@@ -55,6 +67,8 @@ uv tool install .
 Or run any module directly without installing:
 
 ```bash
+src/agent_skills/install.py --help
+src/agent_skills/gh_app_review.py --help
 src/agent_skills/review.py --help
 src/agent_skills/merge.py --repo /path/to/checkout --pr 123 --dry-run
 src/agent_skills/release.py --repo /path/to/checkout --release-pr 124 --dry-run
@@ -64,6 +78,8 @@ src/agent_skills/frontend_design.py --help
 
 ## CLI tools
 
+- `poyokon-install` ([install.py](src/agent_skills/install.py)) previews, syncs, or removes the selected client copies.
+- `github-app-review` ([gh_app_review.py](src/agent_skills/gh_app_review.py)) inspects PRs, lists reviews, and submits and verifies GitHub App reviews. Authentication requires macOS Keychain and OpenSSL. Offline signing tests require OpenSSL.
 - `gitea-review` (`src/agent_skills/review.py`) classifies PRs via the API, caches bounded diffs, checks outgoing review text for private details before authentication, verifies the head, and reads back each submitted review. Reviews require multiple lines and at most 4,000 characters.
 - `gitea-merge` (`src/agent_skills/merge.py`) checks the merge gates, chooses a strategy and validates squash titles. It cleans up the merged feature branch by default. Use `--keep-branch` to preserve it.
 - `gitea-release` (`src/agent_skills/release.py`): Release Please PR validation, merge, and workflow/tag/Gitea Release verification.

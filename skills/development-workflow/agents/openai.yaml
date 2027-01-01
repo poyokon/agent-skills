@@ -1,0 +1,4 @@
+interface:
+  display_name: "功能开发与验证"
+  short_description: "明确功能范围，验证状态转换前后的不变量并交付回归证据"
+  default_prompt: "使用 $development-workflow 实现当前功能，按验收条件验证受影响的状态转换，说明证据和未覆盖路径。"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 import shutil
@@ -18,9 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = ROOT / "src"
 PKG_ROOT = SRC_ROOT / "agent_skills"
 GITEA_CLI_MODULES = ("merge.py", "release.py", "review.py")
-CLI_MODULES = (*GITEA_CLI_MODULES, "public_text.py", "frontend_design.py")
+CLI_MODULES = (
+    *GITEA_CLI_MODULES,
+    "public_text.py",
+    "frontend_design.py",
+    "gh_app_review.py",
+    "install.py",
+)
 SKILL_ENTRYPOINTS = {
     "frontend-design": "frontend_design.py",
+    "github-app-review": "gh_app_review.py",
     "gitea-merge": "merge.py",
     "gitea-release": "release.py",
     "gitea-review": "review.py",
@@ -37,6 +45,8 @@ class PackageLayoutTests(unittest.TestCase):
             scripts,
             {
                 "frontend-design": "agent_skills.frontend_design:main",
+                "github-app-review": "agent_skills.gh_app_review:main",
+                "poyokon-install": "agent_skills.install:main",
                 "gitea-merge": "agent_skills.merge:main",
                 "gitea-release": "agent_skills.release:main",
                 "gitea-review": "agent_skills.review:main",
@@ -92,10 +102,38 @@ class PackageLayoutTests(unittest.TestCase):
                         result.returncode, 0, result.stdout + result.stderr
                     )
 
+    def test_plugin_manifests_and_namespaces(self) -> None:
+        for client in ("codex", "claude"):
+            path = ROOT / f".{client}-plugin/plugin.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["name"], "poyokon")
+            self.assertEqual(manifest["skills"], "./skills/")
+            self.assertEqual((ROOT / manifest["skills"]).resolve(), SKILLS)
+            for field in ("description", "version", "license"):
+                self.assertTrue(manifest[field])
+            self.assertTrue(manifest["author"]["name"])
+        for folder in SKILLS.iterdir():
+            if folder.is_dir():
+                self.assertRegex(folder.name, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+                self.assertFalse(folder.name.startswith("poyokon-"))
+                for prefix in ("poyokon:", "poyokon-"):
+                    self.assertLessEqual(len(prefix + folder.name), 64)
+
     def test_skill_metadata_matches_directory_and_invocation(self) -> None:
         skills = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
-        expected = set(SKILL_ENTRYPOINTS)
-        self.assertLessEqual(expected | {"organize-workspace"}, skills)
+        expected = set(SKILL_ENTRYPOINTS) | {
+            "design-principles",
+            "project-goals",
+            "empirical-research",
+            "organize-workspace",
+            "credentials",
+            "development-workflow",
+            "code-review",
+            "github-create-empty-repo",
+            "github-harden-existing-repo",
+        }
+        self.assertEqual(skills, expected)
+        self.assertEqual({p.name for p in SKILLS.iterdir() if p.is_dir()}, expected)
         for name in sorted(skills):
             with self.subTest(skill=name):
                 folder = SKILLS / name
@@ -162,6 +200,30 @@ class PackageLayoutTests(unittest.TestCase):
                 self.assertLessEqual(
                     set(re.findall(r"--[a-z][a-z0-9-]+", doc)), options
                 )
+
+    def test_github_app_review_runs_independently_after_copy(self) -> None:
+        skill = SKILLS / "github-app-review"
+        for name in (
+            "gh_app_review.py",
+            "agent_skills/public_text.py",
+            "agent_skills/__init__.py",
+        ):
+            link = skill / "scripts" / name
+            self.assertFalse(link.readlink().is_absolute())
+            self.assertEqual(link.resolve(strict=True), PKG_ROOT / link.name)
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = shutil.copytree(skill, Path(tmp) / skill.name)
+            script = installed / "scripts/gh_app_review.py"
+            for command in ("", "setup", "status", "list", "submit"):
+                result = subprocess.run(
+                    [sys.executable, "-IS", str(script), *command.split(), "--help"],
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("usage:", result.stdout)
 
     def test_public_text_skill_runs_independently_after_copy(self) -> None:
         skill = SKILLS / "public-text"

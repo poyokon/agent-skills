@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 import importlib.util
 import io
+import os
 import re
 import sys
+import tempfile
 import tokenize
 import tomllib
 import unittest
@@ -102,14 +104,25 @@ def load_workflow_checker():
     return module
 
 
-def iter_repo_text_files() -> list[Path]:
+def iter_repo_files(root: Path):
+    for directory, dirs, files in os.walk(root):
+        parent = Path(directory)
+        if parent == root and ".venv" in dirs:
+            dirs.remove(".venv")
+        if ".git" in dirs:
+            dirs.remove(".git")
+        for name in files:
+            yield parent / name
+
+
+def iter_repo_text_files(root: Path = ROOT) -> list[Path]:
     files: list[Path] = []
-    for path in sorted(ROOT.rglob("*")):
+    for path in sorted(iter_repo_files(root)):
         if not path.is_file():
             continue
         if any(
             part in {".git", "__pycache__", ".ruff_cache", "dist", "build"}
-            for part in path.parts
+            for part in path.relative_to(root).parts
         ):
             continue
         if path.suffix in TEXT_SUFFIXES or path.name in {
@@ -122,7 +135,34 @@ def iter_repo_text_files() -> list[Path]:
     return files
 
 
+def iter_markdown_files(root: Path = ROOT) -> list[Path]:
+    return sorted(path for path in iter_repo_files(root) if path.match("*.md"))
+
+
 class RepoHygieneTests(unittest.TestCase):
+    def test_text_scan_ignores_build_only_inside_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "build" / "repo"
+            (root / "build").mkdir(parents=True)
+            (root / "build/generated.py").touch()
+            source = root / "source.py"
+            source.touch()
+            self.assertEqual(iter_repo_text_files(root), [source])
+
+    def test_only_root_virtualenv_is_excluded_from_both_scans(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in (root / ".venv", root / "src", root / "src/.venv"):
+                folder.mkdir(parents=True)
+                for filename in ("direct_url.json", "finder.py", "README.md"):
+                    (folder / filename).touch()
+            expected = {path for path in (root / "src").rglob("*") if path.is_file()}
+            self.assertEqual(set(iter_repo_text_files(root)), expected)
+            self.assertEqual(
+                set(iter_markdown_files(root)),
+                {path for path in expected if path.suffix == ".md"},
+            )
+
     def test_text_files_use_utf8_and_lf_without_bom(self) -> None:
         for path in iter_repo_text_files():
             with self.subTest(path=path.relative_to(ROOT)):
@@ -266,9 +306,7 @@ jobs:
         self.assertIn("Docker build record upload", joined)
 
     def test_markdown_relative_links_resolve(self) -> None:
-        for md in sorted(ROOT.rglob("*.md")):
-            if ".git" in md.parts:
-                continue
+        for md in iter_markdown_files():
             text = md.read_text(encoding="utf-8")
             with self.subTest(doc=md.relative_to(ROOT)):
                 for target in MARKDOWN_LINK.findall(text):
@@ -296,6 +334,10 @@ jobs:
                     source = f"src/{module}.py"
                     self.assertIn(f"`{cli}`", text)
                     self.assertIn(source, links)
+                    if cli == "poyokon-install":
+                        self.assertEqual(source, "src/agent_skills/install.py")
+                        self.assertFalse((ROOT / "skills" / cli).exists())
+                        continue
                     entries = {
                         (ROOT / link).resolve()
                         for link in links
@@ -309,8 +351,8 @@ jobs:
             text = template.read_text(encoding="utf-8")
             with self.subTest(template=template.name):
                 options = {line.strip() for line in text.splitlines()}
-                for doc in skills:
-                    self.assertIn(f"- {doc.parent.name}", options)
+                for component in set(commands) | {doc.parent.name for doc in skills}:
+                    self.assertIn(f"- {component}", options)
 
     def test_tests_do_not_reference_live_gitea_hosts(self) -> None:
         forbidden = re.compile(
